@@ -77,6 +77,8 @@ python3 uart_mipi_receiver.py --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_U
 roslaunch mavros apm.launch
 
     要看到: CON: Got HEARTBEAT, connected. FCU: ArduPlane ...
+    ★ 再等到: PR: parameters list received (參數載完, 約 10~30 s) 才開飛行程式
+      (12/09 田屋大: 參數沒載完就開 → 讀不到 GUIDED_P → 整天退回 legacy bank)
 
 
 ------------------------------------------------------------------
@@ -104,9 +106,12 @@ python3 xwing_vision_flight.py --case flight1 2>&1 | tee console_flight1.txt
     [xwing] 雲台 yaw 用法: GIMBAL_YAW_MODE='none'
     [UARTVision] 已開啟 /dev/serial/by-id/usb-Silicon_Labs_CP2102...
     [Bridge] 串流率設定完成 6/6
+    [Bridge] GUIDED_P=... → 43002 航向控制可用          ← ★ 一定要有這行
     每秒一行 [SEARCH  ] ... | VIS link=1 det=? dep=... dist=... gmode=...
 
     方位 180.0° 或起點不是 23.728023 (例 23.7287278 / 23.7222419) → 不是新航線, 不要飛
+    出現「找不到 GUIDED_P」或「橫向退回 legacy bank」 → q 關掉, 等 MAVROS 參數載完再開
+        (--case 換名字). legacy 時 SEARCH 用滾轉轉彎、DIVE 不用方向舵, 跟平常飛法不同
     出現 ★★★ → 不要飛
 
 ★ 飛控資料有沒有在更新 (11/18 台鴞那次 MAVROS 開機 38 s 就停了, 整趟撥 GUIDED 都沒反應):

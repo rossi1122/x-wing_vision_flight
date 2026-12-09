@@ -611,6 +611,7 @@ def main():
     gim_logged = (None, None, None)
     vis_check_t = 0.0
     fc_wd = {'down': False, 't0': None, 'report_t': 0.0}   # 飛控 (MAVROS) 資料中斷看門狗
+    lat_fb_logged = False                                   # legacy bank 事件只記一次
     scored = {'done': False}
     _miss_warned = False
     pid_last_t = None
@@ -867,6 +868,14 @@ def main():
                 elif not _fc_stale and fc_wd['down'] and _fa is not None:
                     fc_wd['down'] = False
                     event(f"飛控 (MAVROS) 資料恢復 (中斷 {t - fc_wd['t0']:.1f}s)")
+                # ── 橫向退回 legacy bank (12/09 田屋大整天都是, events 卻沒寫) ──
+                if getattr(bridge, '_lateral_fallback', False) and not lat_fb_logged:
+                    lat_fb_logged = True
+                    _msg = (f"★★ 橫向退回 legacy bank ({getattr(bridge, 'fallback_reason', '') or '?'}): "
+                            f"SEARCH 用滾轉轉彎、DIVE 不用方向舵. 常見原因: MAVROS 參數沒載完就開程式 "
+                            f"→ 等 MAVROS 印 'parameters list received' 後重開程式 (--case 換名字)")
+                    print("\n" + _msg, flush=True)
+                    event(_msg)
 
                 if vision is not None and t - vis_check_t >= 1.0:
                     vis_check_t = t

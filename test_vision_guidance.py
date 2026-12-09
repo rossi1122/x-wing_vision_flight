@@ -658,7 +658,34 @@ def test_flight():
           "沒有車: 一直沒有距離 → 不推頭, 停在 SEARCH (原邏輯)")
 
 
+def test_bridge_yaw():
+    """12/09 田屋大: legacy bank 時 PULLOUT 把航向塞進 yaw 欄位 → 滿舵左轉."""
+    print("\n[bridge] legacy bank 的 yaw 欄位 (= 方向舵, 不是航向)")
+    import attitude_bridge as AB
+    cfg = AB.AttitudeBridgeConfig()
+    b = object.__new__(AB.ArduPilotAttitudeBridge)   # 不開 ROS, 只測換算
+    b.cfg = cfg
+    b._yaw_sent = None
+    b._rudder_sent_deg = 0.0
+
+    def fc_rudder(sent):
+        # 飛控抽到 = OFFSET + SIGN × 送出 (wrap ±180), 再夾 ±45 (= 滿舵)
+        y = cfg.YAW_FIELD_OFFSET_DEG + cfg.YAW_FIELD_SIGN * sent
+        y = (y + 180.0) % 360.0 - 180.0
+        return max(-45.0, min(45.0, y))
+
+    for hdg in (354.8, 356.9, 360.0, 1.4):
+        rud = fc_rudder(b._yaw_field_out(True, hdg, 0.0, 0.02))
+        check(abs(rud) < 0.01,
+              f"legacy, 航向命令 {hdg}° → 飛控方向舵 {rud:+.1f}° (要 0; 舊版 = 滿舵)")
+    # v2 (正常路徑) 不受影響: 方向舵 +10° → 飛控 +10°
+    b._rudder_sent_deg = 10.0
+    rud = fc_rudder(b._yaw_field_out(False, 0.0, 10.0, 0.02))
+    check(abs(rud - 10.0) < 0.01, f"v2 方向舵 +10° → 飛控 {rud:+.1f}° (不變)")
+
+
 def main():
+    test_bridge_yaw()
     test_geometry()
     test_uart_protocol()
     test_calib()
