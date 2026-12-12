@@ -189,6 +189,7 @@ class AttitudeBridgeConfig:
     HEADING_ACCEL_LIMIT = 4.0      # m/s² 向心加速度上限 → 坡度上限 ≈22°
     HEADING_TYPE = 1               # 1 = 磁航向 (0 = 地速航跡向)
     HEADING_FAIL_MAX = 5           # 連續失敗這麼多次 → 退回 legacy bank
+    GUIDED_P_WAIT_S = 20.0         # ★ 啟動時讀不到 GUIDED_P 最多等這麼久 (MAVROS 參數載入中)
 
     # ── ★ 2026/09/30: 撥 GUIDED 進入段 ──────────────────────
     #  撥 GUIDED 上升沿起:
@@ -305,6 +306,7 @@ class ArduPilotAttitudeBridge:
         self._hdg_fail = 0
         self._hdg_ok_cnt = 0
         self._lateral_fallback = False  # 43002 失敗 → 退回 bank
+        self.fallback_reason = ''       # 為什麼退回 (給主程式寫 events)
         self._warned_no_roll = False
         self._last_submit_t = None     # 最後一次 submit 的時刻 (monotonic)
         # ★ 2026/09/28: 影像→命令送出 延遲量測
@@ -364,14 +366,31 @@ class ArduPilotAttitudeBridge:
                              f" CHANGE_SPEED 會被拒!" if bad else " OK"))
             # ★ 43002 (GUIDED_CHANGE_HEADING) 需要韌體編進
             #   AP_PLANE_OFFBOARD_GUIDED_SLEW_ENABLED. 判斷方式: GUIDED_P 存在.
+            # ★ 2026/12/09: MAVROS 參數還沒抓完時 param/get 也會回失敗,
+            #   以前一次失敗就永久退回 legacy (12/09 田屋大整天都是 legacy).
+            #   → 重試 GUIDED_P_WAIT_S 秒, 真的沒有才退回.
+            wait_s = float(getattr(self.cfg, 'GUIDED_P_WAIT_S', 0.0) or 0.0)
+            t_end = time.monotonic() + wait_s
             rg = get("GUIDED_P")
+            tries = 1
+            while not rg.success and time.monotonic() < t_end:
+                if tries == 1:
+                    print(f"[Bridge] 還讀不到 GUIDED_P (MAVROS 參數可能還在載入),"
+                          f" 最多再等 {wait_s:.0f}s ...")
+                time.sleep(1.0)
+                rg = get("GUIDED_P")
+                tries += 1
             if rg.success:
                 print(f"[Bridge] GUIDED_P={rg.value.real:.3f} → 43002 航向控制"
-                      f"可用 (SEARCH 走 bank turn)")
+                      f"可用 (SEARCH 走 bank turn)"
+                      + (f" (第 {tries} 次才讀到)" if tries > 1 else ""))
             else:
-                print("[Bridge] ★★★ 找不到 GUIDED_P — 此韌體沒有 43002 航向"
-                      "控制器! SEARCH 將退回 legacy bank.")
+                print("[Bridge] ★★★ 找不到 GUIDED_P — MAVROS 參數沒載完, 或韌體沒有"
+                      " 43002 航向控制器! 橫向退回 legacy bank (DIVE 不用方向舵).")
+                print("[Bridge]     → 等 MAVROS 印出參數載完 (PR: parameters list"
+                      " received) 再開飛行程式; Mission Planner 查有沒有 GUIDED_P")
                 self._lateral_fallback = True
+                self.fallback_reason = "找不到 GUIDED_P"
             r2 = get("GUIDED_TIMEOUT")
             if r2.success and r2.value.real > 0:
                 gtv = r2.value.real
@@ -635,6 +654,27 @@ class ArduPilotAttitudeBridge:
             out = 0.0
         return out
 
+    def _yaw_field_out(self, legacy, heading_legacy, rud_cmd, dt):
+        """這一拍要塞進 quaternion yaw 欄位的值 (度).
+
+        ★★ 2026/12/09 飛測修正 (田屋大, 4 趟拉平都滿舵):
+          飛控把 yaw 欄位當【方向舵】(抽到 = 180 − 送出, ±45° = 滿舵),
+          不是航向. 舊的 legacy 路徑把絕對航向 (~355° / ~1°) 塞進來,
+          平常 legacy 用 mask 132 (yaw 不強制) 沒事, 但 PULLOUT (192)
+          / ABORT (128) 會強制 yaw → 180−355 = −175° → 夾到 −45° = 左滿舵
+          (航向 1° 時是右滿舵), 而且 DONE 停送後飛控還沿用到逾時.
+          → legacy 一律送「方向舵歸中」, 不再送航向.
+        """
+        cfg = self.cfg
+        self._yaw_sent = heading_legacy      # 只給 log / 舊欄位參考
+        if legacy:
+            self._rudder_sent_deg = 0.0
+            return self._rudder_to_yaw_field(0.0)
+        # v2: yaw 欄位 = 方向舵. 用一般 rate limiter (不可 wrap!)
+        self._rudder_sent_deg = self._slew(rud_cmd, self._rudder_sent_deg,
+                                           cfg.RUDDER_SLEW_DPS, dt)
+        return self._rudder_to_yaw_field(self._rudder_sent_deg)
+
     def _rudder_to_yaw_field(self, rudder_deg):
         """舵量(度) → 要塞進 quaternion yaw 欄位的值(度)."""
         cfg = self.cfg
@@ -682,6 +722,7 @@ class ArduPilotAttitudeBridge:
                       "檢查韌體有無 GUIDED_P 參數")
             if self._hdg_fail >= cfg.HEADING_FAIL_MAX and not self._lateral_fallback:
                 self._lateral_fallback = True
+                self.fallback_reason = "43002 連續失敗"
                 print("[Bridge] ★★★ 43002 連續失敗 → SEARCH 橫向退回 "
                       "legacy bank (roll = K·e_ψ)")
         return ok
@@ -806,20 +847,8 @@ class ArduPilotAttitudeBridge:
                                               cfg.PITCH_SLEW_DPS, dt)
                 self._roll_sent = self._slew(roll, self._roll_sent,
                                              cfg.HEADING_SLEW_DPS, dt)
-                if legacy:
-                    # 舊路徑: yaw 欄位當絕對航向 (★已知是錯的, 只作退路)
-                    if self._yaw_sent is None:
-                        self._yaw_sent = heading_legacy
-                    self._yaw_sent = self._slew_wrap(heading_legacy,
-                                                     self._yaw_sent,
-                                                     cfg.HEADING_SLEW_DPS, dt)
-                    yaw_out = self._yaw_sent
-                else:
-                    # v2: yaw 欄位 = 方向舵. 用一般 rate limiter (不可 wrap!)
-                    self._rudder_sent_deg = self._slew(
-                        rud_cmd, self._rudder_sent_deg,
-                        cfg.RUDDER_SLEW_DPS, dt)
-                    yaw_out = self._rudder_to_yaw_field(self._rudder_sent_deg)
+                yaw_out = self._yaw_field_out(legacy, heading_legacy,
+                                              rud_cmd, dt)
 
                 # NED 慣例組 quaternion
                 # ★★ 修改 5 v2 (2026/08/26 兩輪掛機定案) + v3 (2026/09/09):
