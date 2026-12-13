@@ -1,0 +1,97 @@
+==================================================================
+ xwing_vision 指令小抄 (地面測試 + 實飛)          2026/12/13
+ 都在 Orin NX 上打; 每個 terminal 先進專案資料夾:
+   cd ~/catkin_ws/src/x-wing_vision_flight
+==================================================================
+
+------------------------------------------------------------------
+ 0. 出發前 (有網路時): 更新 + 測試
+------------------------------------------------------------------
+git pull origin claude/funny-gates-j8j7f7
+python3 test_vision_guidance.py                      # 最後要印 PASS
+grep -n "MOVING_START_GPS" xwing_vision_config.py    # 要看到 23.7276618
+
+------------------------------------------------------------------
+ 1. 確認硬體
+------------------------------------------------------------------
+ls -l /dev/ttyACM0                 # 飛控
+ls -l /dev/serial/by-id/           # 要有 usb-Silicon_Labs_CP2102... (雲台)
+
+------------------------------------------------------------------
+ 2. (選做) 雲台單獨測試 — 按 1 追蹤 / 2 鎖定, 一定要按 q 關掉
+------------------------------------------------------------------
+python3 uart_mipi_receiver.py --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0
+
+------------------------------------------------------------------
+ 3. Terminal 1: MAVROS (先接好全部電、飛控開機完成再開; 整天不要關)
+------------------------------------------------------------------
+roslaunch mavros apm.launch
+#   等到 PR: parameters list received 才開飛行程式
+#   飛控重開過 → MAVROS 和飛行程式都要重開
+
+------------------------------------------------------------------
+ 4. 地面測試: 方向舵 (12/09 拉平甩頭) — 拆槳或不解鎖!
+    切 GUIDED → 等 2 s → Terminal 2 打 x + Enter → 看 V 尾兩片舵
+    ✓ 兩片同方向     ✗ 一個 ~2000、一個 ~1020 (反向打到底)
+    做完切回 MANUAL / FBWA, 打 q 結束
+------------------------------------------------------------------
+# (1) 正常模式 — 要看到 [Bridge] GUIDED_P=... 可用
+python3 xwing_vision_flight.py --virtual-control --no-vision --bench --case bench_rudder
+
+# (2) 重現 12/09 (做一次) — 會看到「橫向退回 legacy bank」(故意的)
+python3 xwing_vision_flight.py --virtual-control --no-vision --bench --force-legacy --case bench_legacy
+
+------------------------------------------------------------------
+ 5. Terminal 2: 實飛 (起飛前開好; 飛控不能在 GUIDED)
+------------------------------------------------------------------
+# 虛擬軌跡控制 (雲台只記錄)
+python3 xwing_vision_flight.py --virtual-control --case flight1 2>&1 | tee console_flight1.txt
+
+# 真實視覺控制 (看車俯角 30° 推頭)
+python3 xwing_vision_flight.py --case flight1 2>&1 | tee console_flight1.txt
+
+# 雲台壞掉時 (只能配虛擬控制)
+python3 xwing_vision_flight.py --virtual-control --no-vision --case flight1 2>&1 | tee console_flight1.txt
+
+#   程式重開 → --case 換名字 (flight2, flight3 ...)
+#   開好要看到: 起點 (23.7276618, 120.379874) 方位 0.0° 速度 10.0 m/s
+#              [Bridge] GUIDED_P=... → 43002 航向控制可用
+#   出現「找不到 GUIDED_P」「橫向退回 legacy」或 ★★★ → q 關掉重開, 不要飛
+#   實飛不要加: --bench --bench-dive --ground-test --force-legacy --start --tgt-heading
+
+# Terminal 2 按鍵 (打完按 Enter):
+#   x = 中止拉起 (飛手撥 FBWA 比較快)    q = 結束程式存 log
+
+------------------------------------------------------------------
+ 每趟時機 (車子停 WP4 南方 97 m: 23.7271472, 120.379874, 車頭朝北)
+------------------------------------------------------------------
+#   叫車:  虛擬控制 離 WP3 約 280 m (切 GUIDED 前 ~10 s)
+#          視覺控制 離 WP3 約 220 m (切 GUIDED 前 ~8 s)
+#   切 GUIDED: 在 WP3 (可早 1 s, 最多晚 1.5 s)
+#   車子: 定速 36 km/h, 飛機【開始拉平】才煞車
+
+------------------------------------------------------------------
+ 6. 落地後
+------------------------------------------------------------------
+# 最後一趟沒到 DONE (ABORT / 中途切出) → 讓雲台回追蹤, 看到 [模式已確認] 後按 q
+python3 uart_mipi_receiver.py --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 --mode 1
+
+# 找 log
+ls -lt flight_logs/ | head
+
+# 拷到隨身碟
+ls /media/$USER/
+cp -r ~/catkin_ws/src/x-wing_vision_flight/flight_logs /media/$USER/<隨身碟>/ && sync
+cp ~/catkin_ws/src/x-wing_vision_flight/console_flight*.txt /media/$USER/<隨身碟>/ && sync
+
+# 另外帶回: 飛機飛控 .BIN、車子 .BIN、對方雲台 log
+# Terminal 1 關 MAVROS: Ctrl+C
+
+------------------------------------------------------------------
+ 7. 飛完畫圖 (筆電或 Orin, 在 xwing_plot 資料夾)
+------------------------------------------------------------------
+cd ~/catkin_ws/src/x-wing_vision_flight/xwing_plot
+python3 xwing_plot_report.py --all          # 每一份、每一趟 → plot_results/<log>/runN/report.pdf
+python3 xwing_plot_report.py --latest       # 只畫最新一份
+python3 uart_diag.py                        # 雲台 UART 斷線診斷
+python3 cut_log.py                          # log 太大 → 切成 zip 再傳
