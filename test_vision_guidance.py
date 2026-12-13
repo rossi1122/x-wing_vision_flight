@@ -384,7 +384,7 @@ def test_sim():
 # 4. 實飛主程式 (假 ROS)
 # ══════════════════════════════════════════════════════════════════
 def run_flight(script, car_present=True, link_ok_from=0.0, case='vtest', stop_at=60.0,
-               bench=False, fc_freeze_at=None):
+               bench=False, fc_freeze_at=None, extra_args=()):
     """bench=True: 飛機放在地上 (高度 0.3 m, 不動) + --bench --bench-dive;
     假雲台看著正前方的標記, 每秒往下多看 1° (20° → 40°)."""
     """跑一次 xwing_vision_flight.main(). script = [(t_rel, guided), ...]."""
@@ -592,7 +592,8 @@ def run_flight(script, car_present=True, link_ok_from=0.0, case='vtest', stop_at
     F.keyboard_thread = lambda flags: None
     xwing_uart_vision.UartVisionLink = FakeLink
 
-    sys.argv = ['x', '--case', case] + (['--bench', '--bench-dive'] if bench else [])
+    sys.argv = (['x', '--case', case] + (['--bench', '--bench-dive'] if bench else [])
+                + list(extra_args))
     try:
         F.main()
     finally:
@@ -650,6 +651,12 @@ def test_flight():
     text, rows = run_flight([(2.0, True)], case='vtest_fcok', stop_at=5.0)
     check('飛控 (MAVROS) 資料中斷' not in text and all(float(r['fc_age_s']) < 1 for r in rows),
           "飛控資料正常時不會誤報")
+
+    # 地面測試重現 12/09: --force-legacy (要配 --bench) → events 一定要寫退回 legacy
+    text, rows = run_flight([(2.0, True)], case='vtest_legacy', stop_at=5.0, bench=True,
+                            extra_args=['--force-legacy'])
+    check('橫向退回 legacy bank (--force-legacy' in text,
+          "--force-legacy: events 記「★★ 橫向退回 legacy bank」")
 
     text, rows = run_flight([(2.0, True)], car_present=False, case='vtest_nocar',
                             stop_at=30.0)

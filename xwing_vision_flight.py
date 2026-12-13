@@ -397,6 +397,9 @@ def main():
                     help='掛機: 跳過 pitch 容差直接交棒 DIVE')
     ap.add_argument('--ground-test', action='store_true',
                     help='地面測試: SEARCH 保持機頭不朝目標')
+    ap.add_argument('--force-legacy', action='store_true',
+                    help='地面測試 (要配 --bench): 強制橫向退回 legacy bank, 重現 12/09 的情況; '
+                         '撥 GUIDED 後按 x 中止, 看 V 尾兩片舵 (SERVO2/3) 有沒有反向打到底')
     ap.add_argument('--case', type=str, default=None,
                     help='自訂 case 標籤加進檔名')
     ap.add_argument('--no-vision', action='store_true',
@@ -406,6 +409,8 @@ def main():
     ap.add_argument('--no-gimbal-cmd', action='store_true',
                     help='只收雲台資料, 不送模式鍵')
     args = ap.parse_args()
+    if args.force_legacy and not args.bench:
+        ap.error('--force-legacy 只能地面測試用, 要配 --bench')
 
     cfg = XwingVisionConfig()
     fx, fy, cx, cy = cfg.virtual_intrinsics()
@@ -481,6 +486,12 @@ def main():
 
     bcfg = apply_bridge_cfg(AttitudeBridgeConfig(), cfg)
     bridge = ArduPilotAttitudeBridge(dive_angle_deg=cfg.DIVE_ANGLE_DEG, cfg=bcfg)
+    if args.force_legacy:
+        # 地面測試: 重現 12/09 「開機讀不到 GUIDED_P → 整天 legacy」. 修好之後,
+        # 中止 (ABORT, 強制 yaw) 時方向舵要歸中; 舊版會反向打到底.
+        bridge._lateral_fallback = True
+        bridge.fallback_reason = '--force-legacy (地面測試)'
+        print("[xwing] ★ --force-legacy: 橫向強制 legacy bank (地面測試用, 實飛不要加)")
 
     # ── 雲台視覺 UART (對方 Orin NX → USB-UART) ──
     vision = None

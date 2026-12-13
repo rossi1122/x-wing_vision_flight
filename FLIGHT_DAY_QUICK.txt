@@ -69,6 +69,34 @@ python3 uart_mipi_receiver.py --port /dev/serial/by-id/usb-Silicon_Labs_CP2102_U
 
 
 ------------------------------------------------------------------
+ 2b. (選做, 改完程式後做一次) 地面測試: 12/09 拉平甩頭有沒有修好
+------------------------------------------------------------------
+12/09 的情況: 開機讀不到 GUIDED_P → 整天 legacy → 拉平 / 中止時方向舵打滿.
+地面上到不了拉平 (高度不夠), 但「中止 (x)」走的是同一條路, 用它來測.
+
+★ 安全: 中止會下 75 % 油門 → 拆槳, 或飛控保持【不解鎖】(只看舵面)
+★ 先照第 3 步開 MAVROS, 等到 PR: parameters list received
+
+(1) 正常模式 (每次飛之前都可以做):
+python3 xwing_vision_flight.py --virtual-control --no-vision --bench --case bench_rudder
+    開好要看到 [Bridge] GUIDED_P=... → 43002 航向控制可用   (沒有「橫向退回 legacy」)
+    Mission Planner 切 GUIDED → 等 2 s → Terminal 2 打 x + Enter (中止 2.5 s)
+    看 V 尾兩片舵 (SERVO2 / SERVO3, Mission Planner 的 Servo 輸出 或 直接看舵面):
+        ✓ 兩片往【同一個方向】動 (抬頭)       ✗ 一個 ~2000、一個 ~1020 (反向打到底 = 方向舵打滿)
+    切回 MANUAL / FBWA, q 結束
+
+(2) 重現 12/09 (只要做一次, 確認修好):
+python3 xwing_vision_flight.py --virtual-control --no-vision --bench --force-legacy --case bench_legacy
+    開好要看到 ★ --force-legacy 和「★★ 橫向退回 legacy bank」(這次是故意的)
+    一樣: 切 GUIDED → 等 2 s → x → 看 V 尾兩片舵
+        ✓ 同方向 = 修好了 (舊版這裡會一個 2000、一個 ~1020)
+    切回 MANUAL / FBWA, q 結束
+    --force-legacy 只能配 --bench, 實飛絕對不要加
+
+兩份 log (flight_logs/*bench_rudder*、*bench_legacy*) 可以傳回來, 我看 rcout2 / rcout3 確認.
+
+
+------------------------------------------------------------------
  3. 開 MAVROS (Terminal 1, 整天開著不要關)
 ------------------------------------------------------------------
 ★ 先把飛機的電全部接好 (主電池 + 8 V 電池)、等飛控開機完成, 再開 MAVROS
@@ -98,7 +126,7 @@ python3 xwing_vision_flight.py --case flight1 2>&1 | tee console_flight1.txt
 # 程式中途結束要重開: --case 換名字 (flight2, flight3 ...)
 # 當天雲台壞掉: --virtual-control 後面再加 --no-vision (只能配 --virtual-control)
 
-★ 實飛【不要】加: --bench  --bench-dive  --ground-test  --start  --tgt-heading
+★ 實飛【不要】加: --bench  --bench-dive  --ground-test  --force-legacy  --start  --tgt-heading
 
 開好要看到:
     [xwing] 目標來源: 虛擬軌跡 (偵測只記錄)          ← 正式模式是「★ 目標偵測」
