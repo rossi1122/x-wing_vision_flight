@@ -76,7 +76,7 @@ class MCcam(VW.BiasCam):
 
 
 def one(rng):
-    p = dict(t_dep=-rng.uniform(7, 11), vc=rng.uniform(8, 12), gd=531 + rng.uniform(-45, 30),
+    p = dict(t_dep=-rng.uniform(float(os.environ.get('TD_LO', 7)), float(os.environ.get('TD_HI', 11))), vc=rng.uniform(8, 12), gd=531 + rng.uniform(-45, 30),
              yb=rng.uniform(1, 4), pb=rng.uniform(3, 7), drop=rng.uniform(0.04, 0.12),
              seed=rng.randrange(10 ** 6))
     LOG.clear()
