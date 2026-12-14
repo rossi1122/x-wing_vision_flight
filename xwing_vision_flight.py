@@ -19,7 +19,7 @@ xwing_vision_flight.py — X-wing 目標偵測版實飛主程式
   → SEARCH: 飛控 43002 朝目標位置飛 (還沒偵測到車前朝虛擬目標帶路)
   → 到目標水平距 ≤ 415.69 m → PRE_DIVE 直接命令 pitch −30°
   → pitch 到 −27° 內 (且看得到目標) → DIVE: 目標在畫面的位置 PID 修 pitch / 方向舵
-  → AGL ≤ 140 m (或空速 ≥ 60 m/s) → PULLOUT → DONE: TECS 140 m / 30 m/s
+  → AGL ≤ 120 m (或空速 ≥ 60 m/s) → PULLOUT → DONE: TECS 120 m / 30 m/s
   PRE_DIVE / DIVE 看不到目標 > 1.5 s → ABORT (原 ABORT_TARGET_LOST_S)
 
 用法:

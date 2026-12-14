@@ -1,7 +1,7 @@
 # xwing_vision — X-wing 目標偵測版
 
 > 跟 `hsu_realflight_true` 的 xwing_virtual **同一個場景、同一套飛法、同一組參數、
-> 同一個狀態機與判斷邏輯** (240 m / 30 m/s / 俯衝 30° / 140 m 拉平 / WP3 撥 GUIDED)。
+> 同一個狀態機與判斷邏輯** (240 m / 30 m/s / 俯衝 30° / 120 m 拉平 (12/14 由 140 改) / WP3 撥 GUIDED)。
 > **唯一的差別：狀態機的「目標」輸入，從虛擬軌跡換成對方雲台的目標偵測。**
 >
 > ★ 2026/11/11 (與老師討論後)：**推頭依據改成「看車的俯角 ≥ 30°」**，不再用水平距離 (見 §1.1)。
@@ -36,7 +36,7 @@ AUTO 240 m / 30 m/s → WP3 撥 GUIDED
 → SEARCH:   飛控 43002 朝目標位置飛, TECS 定高定速
 → 看車的俯角 ≥ 30° (11/11 起; 原本是水平距 ≤ 415.69 m) → PRE_DIVE: pitch −30°, 雲台送 '2' 鎖定 −30°
 → pitch 到 −27° 內且看得到目標 → DIVE: 目標畫面位置 PID
-→ AGL ≤ 140 m 或空速 ≥ 60 m/s → PULLOUT → DONE (TECS 140 m / 30 m/s)
+→ AGL ≤ 120 m 或空速 ≥ 60 m/s → PULLOUT → DONE (TECS 120 m / 30 m/s)
 PRE_DIVE / DIVE 看不到目標 > 1.5 s → ABORT 拉起 (原 ABORT_TARGET_LOST_S)
 ```
 SEARCH 段原本就沒有逾時：一直沒看到車就不會推頭，**由駕駛員切出 GUIDED**。

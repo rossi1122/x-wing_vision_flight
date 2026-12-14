@@ -55,6 +55,7 @@ python3 xwing_vision_flight.py --virtual-control --no-vision --case flight1 2>&1
 
 #   程式重開 → --case 換名字 (flight2, flight3 ...)
 #   開好要看到: 起點 (23.7276618, 120.379874) 方位 0.0° 速度 10.0 m/s
+#              events 第一行: 巡航 240m/30m/s 俯衝 30° 拉平 120m
 #              [Bridge] GUIDED_P=... → 43002 航向控制可用
 #   出現「找不到 GUIDED_P」「橫向退回 legacy」或 ★★★ → q 關掉重開, 不要飛
 #   實飛不要加: --bench --bench-dive --ground-test --force-legacy --start --tgt-heading
