@@ -86,7 +86,7 @@ def one(rng):
     VW.bias_profile = lambda d, k=p['pb'] / 5.0: _BP0(d) * k
     XS.SimGimbalCamera = MCcam
     with contextlib.redirect_stdout(io.StringIO()):
-        res = XS.simulate(cfg=XwingVisionConfig(), vision=True, car_case='virtual',
+        res = XS.simulate(cfg=XwingVisionConfig(), vision=os.environ.get('VISION', '1') == '1', car_case='virtual',
                           guided_dist=p['gd'] + 90.0, dropout=p['drop'], seed=p['seed'])
     tr = res['traj']
     t_push = next((x['t'] for x in tr if x['mode'] == 'PRE_DIVE'), None)
@@ -103,6 +103,9 @@ def one(rng):
                car_s_push=car.dist_speed(t_push)[0], car_s_po=car.dist_speed(t_po)[0],
                frame_x=max(abs(r[2]) for r in seg), frame_y=max(abs(r[3]) for r in seg),
                in_frame_pct=100 * np.mean([r[1] for r in seg]))
+    # 車子 − 虛擬目標 (虛擬目標 t=0 從起點以 10 m/s 出發); 正 = 車在前面
+    out['car_minus_virt_push'] = out['car_s_push'] - 10.0 * max(0.0, t_push)
+    out['car_minus_virt_po'] = out['car_s_po'] - 10.0 * max(0.0, t_po)
     out['kpi_move'] = out['car_v_min'] >= 3.0
     out['kpi_frame'] = out['in_frame_pct'] == 100.0 and not res['abort']
     return out
