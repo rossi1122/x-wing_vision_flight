@@ -103,11 +103,11 @@ xwing_plot/plot_results/<log 檔名>/run1/
 | Fig 13 系統 | 電壓、控制迴路週期（20 ms = 50 Hz） | Orin 卡頓、電池 |
 | Fig 14 真車 GPS | 同一時刻虛擬目標 vs 真車的位置差、車速 vs 10 m/s（car_bin 有 BIN 才有） | 車子出發時機、撥 GUIDED 時機 |
 | Fig 15 雲台 vs 真車 | 雲台 / 虛擬 / 真車三者拆解、偵測與延遲（DIVE 有雲台資料才有） | 雲台量得準不準（見第 5.1 節） |
-| **Fig V1~V5：目標偵測對照（xwing_vision 的 log 才有，見第 5.2 節）** | | |
+| **Fig V1~V5：目標偵測對照（xwing_vision 的 log 才有，見第 5.2 節）**<br>正式視覺模式（log 的 `control = vision`）不畫虛擬目標，基準改成真車 | | |
 | Fig V1 看車俯角 vs 推頭 | 偵測到的看車俯角、觸發角、實際推頭；「角度 / 距離判斷會在什麼時候推頭」；偵測水平距 vs 虛擬 vs 真車 | `GIMBAL_PITCH_OFFSET_DEG`、`PREDIVE_TRIGGER_ANGLE_DEG` |
 | Fig V2 地圖 | 飛機航跡（依模式上色）、虛擬目標、偵測到的目標位置、真車；東西向放大 | 撥 GUIDED 位置、真車路線 |
-| Fig V3 偵測位置誤差 | 偵測 − 真車（有 BIN）/ 偵測 − 虛擬目標，拆成沿路與橫向 | 沿路偏 → 俯角；橫向偏 → 方位 (`GIMBAL_YAW_OFFSET_DEG`) |
-| Fig V4 航向 | 實際航向命令、朝虛擬目標、朝偵測目標的方位 | 視覺控制時 SEARCH 航向會差多少 |
+| Fig V3 偵測位置誤差 | 偵測 − 真車（有 BIN）/ 偵測 − 虛擬目標，拆成沿路與橫向；正式視覺模式只比真車，沒有 BIN 就不畫 | 沿路偏 → 俯角；橫向偏 → 方位 (`GIMBAL_YAW_OFFSET_DEG`) |
+| Fig V4 航向 | 實際航向命令、朝虛擬目標、朝偵測目標的方位；正式視覺模式改成朝真車（沒有 BIN 就是偵測 − 航向命令） | 視覺控制時 SEARCH 航向會差多少 |
 | Fig V5 偵測與資料鏈 | 看不看得到、UART 連線、影像延遲、雲台 yaw − 飛控航向 | 鏡頭 / 辨識、資料鏈、`GIMBAL_YAW_MODE` |
 
 ---

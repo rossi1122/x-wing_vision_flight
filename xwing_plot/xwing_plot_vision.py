@@ -4,12 +4,17 @@ xwing_plot_vision.py — 目標偵測 (vg_* 欄位) 的對照圖 Fig V1~V5 + sum
 ═══════════════════════════════════════════════════════════════════
 xwing_plot_report.py 畫每一趟時自動呼叫 (log 裡有 vg_* 欄位才畫, 也就是 xwing_vision 的 log).
 --virtual-control (偵測只記錄) 與正式模式 (目標來自偵測) 都適用.
+正式模式 (log 的 control = 'vision') 不畫虛擬目標: 飛機根本沒在追它, 畫出來只會混淆.
+  (log 的 tgt_n / tgt_e / ground_m 一律是虛擬目標, 正式模式也照記, 所以要看 control 欄位分辨)
+  基準改成真車 GPS (有車子 BIN 時); 沒有車子 BIN 就沒有基準, Fig V3 不畫.
 
   Fig V1  看車俯角 vs 推頭: 偵測到的俯角、觸發角、實際推頭時刻、
           「角度判斷 / 距離判斷 會在什麼時候推頭」; 下半: 偵測水平距 vs 虛擬 vs 真車
   Fig V2  地圖: 飛機航跡、虛擬目標、偵測到的目標位置、真車 GPS
   Fig V3  偵測位置誤差 (對真車; 沒有車子 BIN 就對虛擬目標), 拆成沿路 / 橫向
+          (正式模式只對真車; 沒有車子 BIN 就不畫)
   Fig V4  航向: 實際航向命令 vs「朝偵測到的目標」的航向 (視覺控制會怎麼飛)
+          下半格: 偵測 − 虛擬 (正式模式: 偵測 − 真車; 沒有真車就是 偵測 − 航向命令)
   Fig V5  偵測與資料鏈: 看不看得到 (各模式比例)、延遲、雲台 yaw − 飛控航向
 
 有真車 GPS (car_bin/ 有車子 BIN) 時, 另外估「雲台俯角 / 方位要補多少」
@@ -110,9 +115,15 @@ def _base(R):
     return d
 
 
-def _target_heading(d):
-    """目標前進方位 (虛擬目標軌跡的方向); 拆沿路 / 橫向誤差用."""
-    tn, te = d['tn'], d['te']
+def _target_heading(d, car=None):
+    """目標前進方位 (= 路的方向); 拆沿路 / 橫向誤差用.
+    虛擬目標軌跡的方向; 正式模式 (不畫虛擬目標) 改用真車 GPS 軌跡, 沒有真車回傳 None."""
+    if d['show_virt']:
+        tn, te = d['tn'], d['te']
+    elif car is not None:
+        tn, te = car
+    else:
+        return None
     ok = np.isfinite(tn) & np.isfinite(te)
     if ok.sum() >= 2:
         i = np.where(ok)[0]
@@ -138,8 +149,9 @@ def fig_v1_trigger(R, path, sub, pdf, RP, d, car, info, st):
     a = ax[0]
     RP._bands(a, R, x0=x0, x1=x1)
     a.plot(t, d['dep_ok'], '.', ms=2.5, color=C_DET, label='Look-down angle (detection)')
-    vlos = np.degrees(np.arctan2(d['agl'], d['v_ground']))
-    a.plot(t, vlos, '-', lw=1.2, color=C_VIRT, label='LOS to virtual target')
+    if d['show_virt']:
+        vlos = np.degrees(np.arctan2(d['agl'], d['v_ground']))
+        a.plot(t, vlos, '-', lw=1.2, color=C_VIRT, label='LOS to virtual target')
     if car is not None:
         cn, ce = car
         cg = np.hypot(cn - d['an'], ce - d['ae'])
@@ -161,17 +173,23 @@ def fig_v1_trigger(R, path, sub, pdf, RP, d, car, info, st):
     a = ax[1]
     RP._bands(a, R, x0=x0, x1=x1)
     a.plot(t, d['vg_ground_ok'], '.', ms=2.5, color=C_DET, label='Ground range (detection)')
-    a.plot(t, d['v_ground'], '-', lw=1.2, color=C_VIRT, label='Ground range to virtual target')
+    shown = [d['vg_ground_ok']]
+    if d['show_virt']:
+        a.plot(t, d['v_ground'], '-', lw=1.2, color=C_VIRT, label='Ground range to virtual target')
+        shown.append(d['v_ground'])
     if car is not None:
-        a.plot(t, np.hypot(car[0] - d['an'], car[1] - d['ae']), '-', lw=1.2, color=C_CAR,
-               label='Ground range to real car (GPS)')
+        cg = np.hypot(car[0] - d['an'], car[1] - d['ae'])
+        a.plot(t, cg, '-', lw=1.2, color=C_CAR, label='Ground range to real car (GPS)')
+        shown.append(cg)
     a.axhline(dist, color=C_TRIG, ls='--', lw=1.0, label=f'Distance threshold {dist:.0f} m')
     if pd0 is not None:
         a.axvline(pd0, color='k', lw=1.2)
     a.set_ylabel('Ground range (m)')
     a.set_xlabel('Time since GUIDED (s)')
     a.set_xlim(x0, x1)
-    hi = np.nanmax(np.concatenate([d['v_ground'][np.isfinite(d['v_ground'])], [dist * 1.6]]))
+    # y 範圍: 照參考線 (虛擬 / 真車); 正式模式又沒有真車才用偵測
+    ref = [d['v_ground']] if d['show_virt'] else (shown[1:] or shown)
+    hi = np.nanmax(np.concatenate([x[np.isfinite(x)] for x in ref] + [[dist * 1.6]]))
     a.set_ylim(0, min(hi * 1.05, 2000))
     a.legend(fontsize=8, loc='upper right')
     a.grid(alpha=.3)
@@ -198,7 +216,8 @@ def fig_v2_map(R, path, sub, pdf, RP, d, car):
     k = (R.mode == '') & w
     if k.any():
         ax.plot(d['ae'][k], d['an'][k], '.', ms=1.5, color='#BBBBBB', label='Aircraft (not GUIDED)')
-    ax.plot(d['te'][w], d['tn'][w], '-', lw=2, color=C_VIRT, label='Virtual target')
+    if d['show_virt']:
+        ax.plot(d['te'][w], d['tn'][w], '-', lw=2, color=C_VIRT, label='Virtual target')
     ax.plot(d['det_e'][w], d['det_n'][w], 'o', ms=2.5, color=C_DET, alpha=.6,
             label='Detected target')
     if car is not None:
@@ -207,20 +226,24 @@ def fig_v2_map(R, path, sub, pdf, RP, d, car):
     if pd0 is not None:
         i = int(np.argmin(np.abs(d['t'] - pd0)))
         ax.plot(d['ae'][i], d['an'][i], '*', ms=15, color='k', label='Aircraft at PRE_DIVE')
-        ax.plot(d['te'][i], d['tn'][i], 's', ms=9, mfc='none', mec=C_VIRT, mew=2,
-                label='Virtual target at PRE_DIVE')
+        if d['show_virt']:
+            ax.plot(d['te'][i], d['tn'][i], 's', ms=9, mfc='none', mec=C_VIRT, mew=2,
+                    label='Virtual target at PRE_DIVE')
         if car is not None and np.isfinite(car[0][i]):
             ax.plot(car[1][i], car[0][i], 's', ms=9, mfc='none', mec=C_CAR, mew=2,
                     label='Real car at PRE_DIVE')
     ax.plot(0, 0, 'x', ms=10, color='k')
-    ax.annotate(' WP4 (virtual start)', (0, 0), fontsize=8)
+    ax.annotate(' WP4 (virtual start)' if d['show_virt'] else ' WP4', (0, 0), fontsize=8)
     ax.set_ylabel('North from WP4 (m)')
     # 航線幾乎是直線: 東西向不等比例放大, 才看得出橫向差
+    vt = d['show_virt']
     ee = np.concatenate([x[w][np.isfinite(x[w])] for x in
-                         [d['ae'], d['te'], d['det_e']] + ([car[1]] if car is not None else [])]
+                         [d['ae'], d['det_e']] + ([d['te']] if vt else [])
+                         + ([car[1]] if car is not None else [])]
                         + [np.array([0.0])])
     nn = np.concatenate([x[w][np.isfinite(x[w])] for x in
-                         [d['an'], d['tn'], d['det_n']] + ([car[0]] if car is not None else [])]
+                         [d['an'], d['det_n']] + ([d['tn']] if vt else [])
+                         + ([car[0]] if car is not None else [])]
                         + [np.array([0.0])])
     span_n = max(float(np.ptp(nn)), 50.0)
     span_e = max(float(np.ptp(ee)), 40.0)
@@ -233,7 +256,9 @@ def fig_v2_map(R, path, sub, pdf, RP, d, car):
         ax.set_xlabel('East from WP4 (m)')
     ax.grid(alpha=.3)
     ax.legend(fontsize=8, loc='best')
-    fig.suptitle(f'Fig V2  Map: aircraft / virtual target / detected target / car — {sub}',
+    what = 'aircraft / virtual target / detected target / car' if vt else \
+        'aircraft / detected target / car'
+    fig.suptitle(f'Fig V2  Map: {what} — {sub}',
                  fontsize=11, x=.02, ha='left')
     fig.tight_layout(rect=(0, 0, 1, .96))
     RP._save(fig, path, pdf)
@@ -252,11 +277,14 @@ def _errors(d, ref_n, ref_e, hdg):
 
 def fig_v3_error(R, path, sub, pdf, RP, d, car, st):
     t = d['t']
-    hdg = _target_heading(d)
+    hdg = _target_heading(d, car)
     refs = []
     if car is not None:
         refs.append(('real car (GPS)', car[0], car[1], C_CAR))
-    refs.append(('virtual target', d['tn'], d['te'], C_VIRT))
+    if d['show_virt']:
+        refs.append(('virtual target', d['tn'], d['te'], C_VIRT))
+    if not refs:        # 正式模式又沒有車子 BIN: 沒有基準可比, 不畫
+        return
     fig, ax = plt.subplots(len(refs), 1, figsize=(12, 3.6 * len(refs) + .6), sharex=True,
                            squeeze=False)
     x0, x1 = _xlim(R)
@@ -294,20 +322,30 @@ def fig_v3_error(R, path, sub, pdf, RP, d, car, st):
     RP._save(fig, path, pdf)
 
 
-def fig_v4_heading(R, path, sub, pdf, RP, d, st):
+def fig_v4_heading(R, path, sub, pdf, RP, d, st, car=None):
+    """下半格比較的基準: 虛擬目標; 正式模式改成真車 (有車子 BIN), 沒有真車就比航向命令."""
     t = d['t']
     brg_det = np.degrees(np.arctan2(d['det_e'] - d['ae'], d['det_n'] - d['an'])) % 360
-    brg_virt = np.degrees(np.arctan2(d['te'] - d['ae'], d['tn'] - d['an'])) % 360
+    if d['show_virt']:
+        brg_ref = np.degrees(np.arctan2(d['te'] - d['ae'], d['tn'] - d['an'])) % 360
+        st['brg_ref'], ref_txt, ref_s, ref_c = 'virt', 'virtual target', 'virtual', C_VIRT
+    elif car is not None:
+        brg_ref = np.degrees(np.arctan2(car[1] - d['ae'], car[0] - d['an'])) % 360
+        st['brg_ref'], ref_txt, ref_s, ref_c = 'car', 'real car (GPS)', 'real car', C_CAR
+    else:
+        brg_ref = np.asarray(d['hdg_cmd'], float) % 360
+        st['brg_ref'], ref_txt, ref_s, ref_c = 'cmd', 'heading command', 'heading command', 'k'
     fig, ax = plt.subplots(2, 1, figsize=(12, 7.5), sharex=True)
     x0, x1 = _xlim(R)
     a = ax[0]
     RP._bands(a, R, x0=x0, x1=x1)
-    ref = np.nanmedian(brg_virt) if np.isfinite(brg_virt).any() else 0.0
+    ref = np.nanmedian(brg_ref) if np.isfinite(brg_ref).any() else 0.0
 
-    def un(x):     # 以虛擬方位為中心展開, 避免 0/360 跳
+    def un(x):     # 以基準方位為中心展開, 避免 0/360 跳
         return ref + _wrap(np.asarray(x, float) - ref)
     a.plot(t, un(d['hdg_cmd']), '-', lw=1.4, color='k', label='Heading command (actual)')
-    a.plot(t, un(brg_virt), '-', lw=1.0, color=C_VIRT, label='Bearing to virtual target')
+    if st['brg_ref'] != 'cmd':
+        a.plot(t, un(brg_ref), '-', lw=1.0, color=ref_c, label=f'Bearing to {ref_txt}')
     a.plot(t, un(brg_det), '.', ms=2.5, color=C_DET, label='Bearing to detected target')
     a.plot(t, un(d['yaw']), '-', lw=1.0, color=C_AC, alpha=.6, label='Aircraft heading')
     a.set_ylabel('deg')
@@ -315,8 +353,9 @@ def fig_v4_heading(R, path, sub, pdf, RP, d, st):
     a.legend(fontsize=8, loc='upper right', ncol=2)
     a = ax[1]
     RP._bands(a, R, x0=x0, x1=x1)
-    diff = _wrap(brg_det - brg_virt)
-    a.plot(t, diff, '.', ms=2.5, color=C_DET, label='Bearing: detected − virtual')
+    diff = _wrap(brg_det - brg_ref)
+    a.plot(t, diff, '.', ms=2.5, color=C_DET,
+           label=f'Bearing: detected − {ref_s}')
     a.axhline(0, color='k', lw=.6)
     a.set_ylabel('deg')
     a.set_xlabel('Time since GUIDED (s)')
@@ -331,7 +370,8 @@ def fig_v4_heading(R, path, sub, pdf, RP, d, st):
     lim = st['brg_diff_p95'] or 10.0
     a.set_ylim(-max(lim * 1.4, 5), max(lim * 1.4, 5))
     RP._band_legend(fig, R)
-    fig.suptitle(f'Fig V4  Steering: virtual vs detected target — {sub}', fontsize=11,
+    fig.suptitle(f'Fig V4  Steering: {ref_s} vs detected target — {sub}',
+                 fontsize=11,
                  x=.02, ha='left')
     fig.tight_layout(rect=(0, 0, 1, .94))
     RP._save(fig, path, pdf)
@@ -428,10 +468,11 @@ def vision_figures(R, p, sub, pdf, car, RP):
     st = {}
     info = trigger_info(R, RP)
     d = _base(R)
+    d['show_virt'] = info[0] != 'vision'     # 正式模式 (目標來自偵測) 不畫虛擬目標
     fig_v1_trigger(R, p('figV1_lookdown_trigger.png'), sub, pdf, RP, d, car, info, st)
     fig_v2_map(R, p('figV2_map.png'), sub, pdf, RP, d, car)
     fig_v3_error(R, p('figV3_position_error.png'), sub, pdf, RP, d, car, st)
-    fig_v4_heading(R, p('figV4_heading.png'), sub, pdf, RP, d, st)
+    fig_v4_heading(R, p('figV4_heading.png'), sub, pdf, RP, d, st, car)
     fig_v5_health(R, p('figV5_detection_link.png'), sub, pdf, RP, d, st)
     calib_from_car(R, d, car, st)
     return summarise(R, d, car, info, st)
@@ -482,8 +523,8 @@ def summarise(R, d, car, info, st):
     if pd0 is not None:
         i = int(np.argmin(np.abs(t - pd0)))
         line = (f'實際推頭 (PRE_DIVE) t = {pd0:.2f} s: 偵測俯角 {_f(d["dep_ok"][i], "{:.1f}", "°")}, '
-                f'偵測水平距 {_f(d["vg_ground_ok"][i], "{:.0f}", " m")}, '
-                f'虛擬水平距 {_f(d["v_ground"][i], "{:.0f}", " m")}')
+                f'偵測水平距 {_f(d["vg_ground_ok"][i], "{:.0f}", " m")}'
+                + (f', 虛擬水平距 {_f(d["v_ground"][i], "{:.0f}", " m")}' if d['show_virt'] else ''))
         if car is not None:
             g = math.hypot(car[0][i] - d['an'][i], car[1][i] - d['ae'][i])
             if np.isfinite(g):
@@ -505,14 +546,19 @@ def summarise(R, d, car, info, st):
                     f'{_f(st.get("err_car_along"), "{:+.0f}", " m")} (+ = 偵測在車前面), 橫向 '
                     f'{_f(st.get("err_car_cross"), "{:+.0f}", " m")} (+ = 偵測在右邊)')
     elif car is None:
-        nums.append('沒有車子 BIN → 偵測位置只能跟虛擬目標比 (放進 xwing_plot/car_bin/ 才會跟真車比)')
+        nums.append('沒有車子 BIN → 偵測位置只能跟虛擬目標比 (放進 xwing_plot/car_bin/ 才會跟真車比)'
+                    if d['show_virt'] else
+                    '沒有車子 BIN → 偵測位置沒有基準可比, Fig V3 不畫 (放進 xwing_plot/car_bin/ 才會跟真車比)')
     if st.get('err_virt_med') is not None:
         nums.append(f'偵測位置 vs 虛擬目標 (SEARCH): 中位數 {st["err_virt_med"]:.0f} m; 沿路 '
                     f'{_f(st.get("err_virt_along"), "{:+.0f}", " m")}, 橫向 '
                     f'{_f(st.get("err_virt_cross"), "{:+.0f}", " m")}  (= 真車與虛擬軌跡差多少 + 偵測誤差)')
     if st.get('brg_diff_med') is not None:
-        nums.append(f'SEARCH 航向: 朝偵測目標 − 朝虛擬目標 中位數 {st["brg_diff_med"]:+.1f}°, '
-                    f'|95%| {_f(st.get("brg_diff_p95"), "{:.1f}", "°")}  (視覺控制時航向會差這麼多)')
+        ref_txt, why = {'virt': ('朝虛擬目標', '視覺控制時航向會差這麼多'),
+                        'car': ('朝真車', '視覺帶的航向偏離真車多少'),
+                        'cmd': ('航向命令', '航向命令有沒有跟著偵測')}[st['brg_ref']]
+        nums.append(f'SEARCH 航向: 朝偵測目標 − {ref_txt} 中位數 {st["brg_diff_med"]:+.1f}°, '
+                    f'|95%| {_f(st.get("brg_diff_p95"), "{:.1f}", "°")}  ({why})')
     nums.append(f'影像延遲 (取像→收到) 中位數 {_f(st.get("e2e_med"), "{:.0f}", " ms")}; '
                 f'雲台 yaw − 飛控航向 中位數 {_f(st.get("yaw_diff_med"), "{:+.1f}", "°")}, '
                 f'標準差 {_f(st.get("yaw_diff_std"), "{:.1f}", "°")}')
