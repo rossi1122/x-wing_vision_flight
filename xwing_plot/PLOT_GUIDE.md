@@ -83,6 +83,8 @@ xwing_plot/plot_results/<log 檔名>/run1/
 
 ## 4. 每張圖在看什麼 → 對應哪些參數
 
+> **正式視覺模式（log 的 `control = vision`）不畫虛擬目標。** 飛機沒在追虛擬目標（log 的 `tgt_*`、`ground_m`、`virt_bbox_*` 還是照記虛擬目標），所以下表寫「虛擬目標」的地方，正式視覺模式一律換成控制實際用的偵測：位置 `vg_tgt_*`、距離 `vg_ground_m` / `vg_slant_m`、畫面位置 `gcomp_u/v`。Fig 14 改成「偵測位置 vs 真車」；Fig 1 / 7 不再另外疊雲台離線換算（主線本身就是雲台偵測）；Fig 9 原點 = 進 DIVE 時的偵測位置，Y 軸 = 真車行進方向（沒有車子 BIN = 進 DIVE 時的視線）。`--virtual-control` 的圖完全不變。
+
 | 圖 | 內容 | 不對勁時看的參數 |
 |---|---|---|
 | **Fig 1~9：照學長 realflight_plot 的版面（論文用）** | | |
@@ -101,7 +103,7 @@ xwing_plot/plot_results/<log 檔名>/run1/
 | Fig 11 PID 各項 | DIVE 中 P / I / D 各自的大小與輸出 | 哪一項主導；I 一直累積 = 有固定偏差 |
 | Fig 12 預測落點 | DIVE 中依當下速度直線外推的落點誤差 | 側向收斂 = 方向舵在作用 |
 | Fig 13 系統 | 電壓、控制迴路週期（20 ms = 50 Hz） | Orin 卡頓、電池 |
-| Fig 14 真車 GPS | 同一時刻虛擬目標 vs 真車的位置差、車速 vs 10 m/s（car_bin 有 BIN 才有） | 車子出發時機、撥 GUIDED 時機 |
+| Fig 14 真車 GPS | 同一時刻虛擬目標 vs 真車的位置差、車速 vs 10 m/s（car_bin 有 BIN 才有）；正式視覺模式 = 偵測位置 vs 真車 | 車子出發時機、撥 GUIDED 時機 |
 | Fig 15 雲台 vs 真車 | 雲台 / 虛擬 / 真車三者拆解、偵測與延遲（DIVE 有雲台資料才有） | 雲台量得準不準（見第 5.1 節） |
 | **Fig V1~V5：目標偵測對照（xwing_vision 的 log 才有，見第 5.2 節）**<br>正式視覺模式（log 的 `control = vision`）不畫虛擬目標，基準改成真車 | | |
 | Fig V1 看車俯角 vs 推頭 | 偵測到的看車俯角、觸發角、實際推頭；「角度 / 距離判斷會在什麼時候推頭」；偵測水平距 vs 虛擬 vs 真車 | `GIMBAL_PITCH_OFFSET_DEG`、`PREDIVE_TRIGGER_ANGLE_DEG` |

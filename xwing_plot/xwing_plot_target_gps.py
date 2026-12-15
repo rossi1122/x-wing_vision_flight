@@ -6,6 +6,8 @@ xwing_plot_target_gps.py — 虛擬目標 vs 真車 GPS 比較 (改寫自學長 
 用 GPS 時間 (UTC) 把車子 BIN 的 GPS 跟 xwing_vision / xwing_virtual log 的虛擬目標 (tgt_n/tgt_e) 對齊,
 畫出「同一時刻兩者差多遠」. 看虛擬軌跡 (起點 / 方位 / 10 m/s / 撥 GUIDED 的時機) 跟
 真車對不對得上.
+正式視覺模式 (log 的 control = vision) 改成「偵測到的目標位置 vs 真車」, 不畫虛擬目標
+(飛機沒在追它; log 的 tgt_n/tgt_e 正式模式也照記虛擬目標, 所以看 control 欄位分辨).
 
 與學長版的差異:
   · 讀 xwing_vision_*.csv (也收 B 的 xwing_virtual_*.csv); 只需要 numpy + matplotlib (不用 pandas)
@@ -158,7 +160,8 @@ def load_log_basic(path):
     if not rows:
         raise ValueError('log 是空的')
     d = {k: _num(rows, k) for k in ('t', 'gps_unix', 'run', 'guided', 'lat', 'lon',
-                                     'ac_n', 'ac_e', 'tgt_n', 'tgt_e')}
+                                     'ac_n', 'ac_e', 'tgt_n', 'tgt_e', 'vg_tgt_n', 'vg_tgt_e')}
+    d['control'] = np.array([(r.get('control') or '').strip() for r in rows])
     d['mode'] = np.array([(r.get('mode') or '').strip().upper() for r in rows])
     if np.all(np.isnan(d['run'])):
         d['run'] = np.where(d['guided'] > 0, 1.0, 0.0)
@@ -227,7 +230,10 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
     pre = sel & (mode == 'PRE_DIVE') & np.isfinite(gu)
     if dive.sum() < 2:
         raise ValueError(f'第 {run} 趟沒有 DIVE (沒推頭), 不比較')
-    if np.hypot(np.nanmax(d['tgt_n'][sel]) - np.nanmin(d['tgt_n'][sel]),
+    # 正式視覺模式: 目標 = 偵測到的位置 (vg_tgt_*, 保持最後一次), 不是虛擬目標
+    vis = 'control' in d and bool(np.any(d['control'][sel] == 'vision'))
+    key_n, key_e = ('vg_tgt_n', 'vg_tgt_e') if vis else ('tgt_n', 'tgt_e')
+    if not vis and np.hypot(np.nanmax(d['tgt_n'][sel]) - np.nanmin(d['tgt_n'][sel]),
                 np.nanmax(d['tgt_e'][sel]) - np.nanmin(d['tgt_e'][sel])) < .1:
         raise ValueError('虛擬目標沒有移動 (靜止版), 不比較')
     seg0 = gu[pre].min() if pre.any() else gu[dive].min()
@@ -240,10 +246,13 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
     # 這一趟的時間窗: 目標開始動 ~ PULLOUT/DONE 後 after 秒 (仍在 GUIDED 內)
     idx = np.where(sel & np.isfinite(gu))[0]
     t_g = gu[idx]
-    tn, te = d['tgt_n'][idx], d['tgt_e'][idx]
+    tn, te = d[key_n][idx], d[key_e][idx]
     m = mode[idx]
-    moved = np.hypot(tn - tn[0], te - te[0]) > .05
-    t_move = t_g[moved].min() if moved.any() else t_g[0]
+    if vis:     # 從撥 GUIDED 開始比 (偵測還沒有位置的那幾拍是 NaN)
+        t_move = t_g[0]
+    else:
+        moved = np.hypot(tn - tn[0], te - te[0]) > .05
+        t_move = t_g[moved].min() if moved.any() else t_g[0]
     t_dive0 = gu[dive].min()
     t_dive1 = gu[dive].max()
     pull = sel & (mode == 'PULLOUT') & np.isfinite(gu)
@@ -258,7 +267,13 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
     err_n, err_e = rn - tn, re_ - te
     dist = np.hypot(err_n, err_e)
     # 沿目標前進方向的前後差 (+ = 車子在虛擬目標前面), 往南 / 往北開都適用
-    _un, _ue = tn[-1] - tn[0], te[-1] - te[0]
+    #   正式視覺模式: 偵測位置會跳, 方向改用真車自己的軌跡 (+ = 車子在偵測位置前面)
+    if vis:
+        kc = np.where(np.isfinite(rn) & np.isfinite(re_))[0]
+        _un, _ue = ((rn[kc[-1]] - rn[kc[0]], re_[kc[-1]] - re_[kc[0]]) if len(kc) >= 2
+                    else (np.nan, np.nan))
+    else:
+        _un, _ue = tn[-1] - tn[0], te[-1] - te[0]
     _ul = np.hypot(_un, _ue)
     err_trk = (err_n * _un + err_e * _ue) / _ul if _ul > 0 else np.full_like(err_n, np.nan)
     hdg_deg = float(np.degrees(np.arctan2(_ue, _un)) % 360) if _ul > 0 else float('nan')
@@ -266,16 +281,22 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
         raise ValueError('可比較的 GPS 點不足 (BIN 在這段時間有斷訊?)')
     rel = tt - t_dive0
 
-    # 虛擬目標速度 (DIVE 段中位數, 由位置反推)
-    dt = np.diff(tt)
-    spd = np.hypot(np.diff(tn), np.diff(te)) / np.where(dt > 0, dt, np.nan)
-    vs = np.nanmedian(spd[m[1:] == 'DIVE']) if (m[1:] == 'DIVE').any() else np.nanmedian(spd)
-    v_virtual = round(float(vs), 1)
+    # 虛擬目標速度 (DIVE 段中位數, 由位置反推); 正式視覺模式沒有 (偵測位置不是連續軌跡)
+    v_virtual = None
+    if not vis:
+        dt = np.diff(tt)
+        spd = np.hypot(np.diff(tn), np.diff(te)) / np.where(dt > 0, dt, np.nan)
+        vs = np.nanmedian(spd[m[1:] == 'DIVE']) if (m[1:] == 'DIVE').any() else np.nanmedian(spd)
+        v_virtual = round(float(vs), 1)
+    tgt_lab = 'Detected target' if vis else 'Virtual target'
 
     fig = plt.figure(figsize=(12, 8), layout='constrained')
     gs = fig.add_gridspec(2, 2)
     a, c, e = fig.add_subplot(gs[:, 0]), fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[1, 1])
-    a.plot(te, tn, label='Virtual target', color='tab:blue', lw=2)
+    if vis:     # 偵測位置會跳, 畫點
+        a.plot(te, tn, '.', label=tgt_lab, color='tab:blue', ms=3)
+    else:
+        a.plot(te, tn, label=tgt_lab, color='tab:blue', lw=2)
     a.plot(re_, rn, label='Real car GPS', color='tab:orange', lw=1.6)
     dm = np.where(m == 'DIVE')[0]
     if len(dm):
@@ -284,14 +305,16 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
         a.scatter(re_[ends], rn[ends], color='tab:orange', marker='x', s=50, zorder=3)
         for k, lab in zip(ends, ('DIVE start', 'DIVE end')):
             a.annotate(lab, (te[k], tn[k]), textcoords='offset points', xytext=(8, 0), fontsize=8)
-    a.scatter([0], [0], marker='*', s=150, color='k', zorder=4, label='Virtual start (origin)')
+    a.scatter([0], [0], marker='*', s=150, color='k', zorder=4,
+              label='WP4 (origin)' if vis else 'Virtual start (origin)')
     a.set(xlabel='East (m)', ylabel='North (m)', title='(a) Ground track')
     a.axis('equal')
     c.plot(rel, dist, color='tab:purple', label='Horizontal separation')
     c.set(xlabel='Time from DIVE start (s)', ylabel='Distance (m)',
-          title='(b) Same-time position difference (car − virtual)')
+          title=f"(b) Same-time position difference (car − {'detected' if vis else 'virtual'})")
     e.plot(rel, rs, color='tab:orange', label='Real car GPS speed')
-    e.axhline(v_virtual, color='tab:blue', ls='--', label=f'Virtual speed {v_virtual:g} m/s')
+    if v_virtual is not None:
+        e.axhline(v_virtual, color='tab:blue', ls='--', label=f'Virtual speed {v_virtual:g} m/s')
     e.set(xlabel='Time from DIVE start (s)', ylabel='Speed (m/s)', title='(c) Ground speed')
     for ax in (a, c, e):
         ax.grid(alpha=.25)
@@ -305,7 +328,7 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
     fig.legend(handles=[Patch(facecolor='gold', alpha=.16, label='PRE_DIVE'),
                         Patch(facecolor='tab:green', alpha=.12, label='DIVE')],
                loc='upper left', bbox_to_anchor=(.865, .84), frameon=False, fontsize=11)
-    fig.suptitle(f"Fig 14  Virtual target vs real car GPS — {title or ''}  run {run}  vs  {os.path.basename(bin_path)}\n"
+    fig.suptitle(f"Fig 14  {tgt_lab} vs real car GPS — {title or ''}  run {run}  vs  {os.path.basename(bin_path)}\n"
                  f"GPS UTC alignment | DIVE {taiwan_time(t_dive0)} ~ "
                  f"{taiwan_time(t_dive1).split(' ')[-1]} (Taiwan time)", fontsize=11)
     fig.savefig(out_prefix + '.png', dpi=150)
@@ -326,8 +349,9 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
              f'BIN GPS: {taiwan_time(g["gps_unix"][0])} ~ {taiwan_time(g["gps_unix"][-1])}',
              f'log 原點 (反推): lat={lat0:.7f}, lon={lon0:.7f}',
              f'對時: GPS UTC (閏秒 {leap_seconds} s), 線性內插, 沒有任何時間/位置平移;'
-             f' GPS 斷點 > {max_gap} s 不內插',
-             f'虛擬目標速度 {v_virtual:g} m/s']
+             f' GPS 斷點 > {max_gap} s 不內插']
+    lines.append('正式視覺模式: 比的是偵測到的目標位置 vs 真車 (不是虛擬目標)' if vis else
+                 f'虛擬目標速度 {v_virtual:g} m/s')
     for ph in ('PRE_DIVE', 'DIVE', 'PULLOUT'):
         k = (m == ph) & np.isfinite(dist)
         if k.any():
@@ -343,10 +367,11 @@ def compare(d, run, bins, out_prefix, max_gap=2.0, after=10.0, leap_seconds=GPS_
     if 'DIVE' in stats:
         s = stats['DIVE']
         # 沿目標前進方向: + = 車子在前面 (超前), − = 車子在後面 (落後)
-        hint = ('車子落後虛擬目標' if s['track'] < -3 else
-                '車子超前虛擬目標' if s['track'] > 3 else '前後大致對齊')
-        lines.append(f'DIVE 段: {hint} (沿目標方位 {hdg_deg:.0f}° 的前後差 {s["track"]:+.1f} m, '
-                     f'+ = 車子在前面)')
+        who = '偵測位置' if vis else '虛擬目標'
+        hint = (f'車子落後{who}' if s['track'] < -3 else
+                f'車子超前{who}' if s['track'] > 3 else '前後大致對齊')
+        lines.append(f'DIVE 段: {hint} (沿{"車子行進" if vis else "目標"}方位 {hdg_deg:.0f}° 的前後差 '
+                     f'{s["track"]:+.1f} m, + = 車子在前面)')
     with open(out_prefix + '_summary.txt', 'w', encoding='utf-8-sig') as f:
         f.write('\n'.join(lines) + '\n')
     return lines, stats

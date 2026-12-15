@@ -531,6 +531,29 @@ def _nice_lim(x, floor):
     return math.ceil(m / step) * step
 
 
+def control_target(L):
+    """控制用的目標 (每一列).
+    虛擬模式 (--virtual-control): 虛擬目標 (tgt_* / ground_m / slant_m / virt_bbox_*).
+    正式視覺模式 (log 的 control = vision): 偵測. log 的 tgt_* / ground_m / slant_m / virt_bbox_*
+      正式模式也照記虛擬目標, 但飛機沒在追它 → 圖一律改用控制實際用的偵測:
+      vg_tgt_* (最後一次偵測的位置, 保持住), vg_ground_m / vg_slant_m (這拍看得到才有),
+      gcomp_u / gcomp_v (偵測換到控制相機的像素, 跟 virt_bbox_* 同一組內參)."""
+    ctrl = [v for v in L.s('control') if v]
+    if ctrl and ctrl[-1] == 'vision':
+        bu, bv = L.num('gcomp_u'), L.num('gcomp_v')
+        det = np.isfinite(bu) & np.isfinite(bv)
+        return dict(vision=True, name='detected target', short='detection', zh='偵測目標',
+                    tn=L.num('vg_tgt_n'), te=L.num('vg_tgt_e'),
+                    ground=L.num('vg_ground_m'), slant=L.num('vg_slant_m'),
+                    bu=bu, bv=bv, det=det, nodet=~det, off_lab='no detection / off-frame')
+    vd = L.num('virt_detected')
+    return dict(vision=False, name='virtual target', short='virtual', zh='虛擬目標',
+                tn=L.num('tgt_n'), te=L.num('tgt_e'),
+                ground=L.num('ground_m'), slant=L.num('slant_m'),
+                bu=L.num('virt_bbox_u'), bv=L.num('virt_bbox_v'), det=vd > 0, nodet=vd <= 0,
+                off_lab='virtual target off-frame')
+
+
 def compute_stats(R, st):
     """summary.txt 自動檢查用的數字 (跟畫哪張圖無關)."""
     L, t = R.L, R.t
@@ -580,9 +603,12 @@ def figP1_image_error(R, path, title, pdf, gimb):
     W2, H2 = C('IMG_W') / 2.0, C('IMG_H') / 2.0
     usp = np.where(np.isfinite(L.num('virt_u_sp')), L.num('virt_u_sp'), C('IMG_W') / 2.0)
     vsp = np.where(np.isfinite(L.num('virt_v_sp')), L.num('virt_v_sp'), C('IMG_H') / 2.0)
-    eu = (L.num('virt_bbox_u') - usp) / W2 * 100
-    ev = (L.num('virt_bbox_v') - vsp) / H2 * 100
-    off = d & ((L.num('virt_detected') <= 0) | (np.abs(eu) > 100) | (np.abs(ev) > 100))
+    T = R.tgt
+    eu = (T['bu'] - usp) / W2 * 100
+    ev = (T['bv'] - vsp) / H2 * 100
+    off = d & (T['nodet'] | (np.abs(eu) > 100) | (np.abs(ev) > 100))
+    if T['vision']:         # 正式視覺模式: 主線本身就是雲台偵測, 不再疊一次離線換算
+        gimb = None
     fig, ax = plt.subplots(2, 1, figsize=(10, 7), layout='constrained')
     for a, e, ttl, sym, half, sp_ in ((ax[0], eu, '(a) Lateral image error', 'lateral error $e_u$', W2, usp),
                                       (ax[1], ev, '(b) Longitudinal image error',
@@ -593,11 +619,11 @@ def figP1_image_error(R, path, title, pdf, gimb):
             ge = np.where(gimb[2] & d, (gx - sp_) / half * 100, np.nan)
         lim = _nice_lim(np.r_[e[d], ge[d] if ge is not None else []], 120)
         a.fill_between(tt, -lim, lim, where=off, color='#BBBBBB', alpha=.35, lw=0,
-                       label='virtual target off-frame')
+                       label=T['off_lab'])
         a.axhline(100, color='#999999', lw=1, label='frame edge (±100 %)')
         a.axhline(-100, color='#999999', lw=1)
         a.axhline(0, color='#1E8449', ls='--', lw=1.2, label='image center (0 %)')
-        a.plot(tt[d], e[d], color=C_BLK, lw=1.7, label=sym + ' (virtual)')
+        a.plot(tt[d], e[d], color=C_BLK, lw=1.7, label=f"{sym} ({T['short']})")
         box = f'DIVE RMSE = {rmse(e[d]):7.2f} %'
         if ge is not None and np.isfinite(ge).any():
             a.plot(tt, ge, '.', ms=3, color='#E67E22', label='gimbal (compensated)')
@@ -631,13 +657,17 @@ def figP2_attitude(R, path, title, pdf):
     ax[0].set(ylabel='pitch (deg)')
     ax[0].set_title(r'(a) Pitch $\theta$', loc='left')
 
-    # (b) 航向相對固定參考 = DIVE 進入時 飛機→虛擬目標 的方位 (沒有 DIVE 就用 PRE_DIVE / GUIDED 進入)
-    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), L.num('tgt_n'), L.num('tgt_e')
+    # (b) 航向相對固定參考 = DIVE 進入時 飛機→目標 的方位 (沒有 DIVE 就用 PRE_DIVE / GUIDED 進入)
+    #     目標 = 虛擬目標; 正式視覺模式 = 偵測位置
+    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), R.tgt['tn'], R.tgt['te']
     ref_at = 'DIVE entry' if 'DIVE' in R.first else ('PRE_DIVE entry' if 'PRE_DIVE' in R.first
                                                      else 'GUIDED entry')
     tr = R.first.get('DIVE', R.first.get('PRE_DIVE', 0.0))
     i = int(np.argmin(np.abs(t - tr)))
     ref = math.degrees(math.atan2(te[i] - ae[i], tn[i] - an[i])) % 360.0
+    if not np.isfinite(ref):        # 正式視覺模式那時還沒有偵測位置: 改用當時的航向命令
+        ref = float(L.num('heading_cmd')[i]) % 360.0
+        ref_at += ', heading cmd'
     hd = L.num('yaw_deg') if L.has('yaw_deg') else L.num('chi_deg')
     ax[1].plot(t[w], wrap180(hd - ref)[w], color=C_BLK, lw=1.7, label='actual heading − fixed reference')
     sc = R.m('SEARCH', 'PRE_DIVE')
@@ -686,7 +716,13 @@ def figP3_altitude(R, path, title, pdf, car):
     sp = _dive_span(R)
     agl = L.num('agl')
     x1a = sp[1] if sp else _guided_end(R)
-    if sp is None:
+    T = R.tgt
+    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), T['tn'], T['te']
+    no_tgt = False
+    if sp is not None:          # 正式視覺模式 DIVE 進入時還沒有偵測位置 → (b)(c) 沒有基準
+        i_d = int(np.where(R.m('DIVE'))[0][0])
+        no_tgt = not (np.isfinite(tn[i_d]) and np.isfinite(te[i_d]))
+    if sp is None or no_tgt:
         fig, a0 = plt.subplots(1, 1, figsize=(10, 4), layout='constrained')
         ax = [a0]
     else:
@@ -699,13 +735,12 @@ def figP3_altitude(R, path, title, pdf, car):
     ax[0].set(xlabel='t (s)   [ t = 0 at GUIDED (SEARCH) entry ]', ylabel='AGL (m)')
     ax[0].set_title('(a) Altitude profile vs. time', loc='left')
     ax[0].grid(alpha=.25, ls=':')
-    if sp is None:
-        _title(fig, 3, 'Altitude profile (no DIVE in this run)', title)
+    if sp is None or no_tgt:
+        _title(fig, 3, 'Altitude profile (no DIVE in this run)' if sp is None else
+               'Altitude profile (no detected target position at DIVE entry)', title)
         _save(fig, path, pdf)
         return
     d = R.m('DIVE')
-    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), L.num('tgt_n'), L.num('tgt_e')
-    i_d = int(np.where(d)[0][0])
     i_e = int(np.where(d)[0][-1])
     los = np.array([tn[i_d] - an[i_d], te[i_d] - ae[i_d]])
     los = los / max(np.hypot(*los), 1e-6)
@@ -721,7 +756,7 @@ def figP3_altitude(R, path, title, pdf, car):
     b.axhline(0, color='#8B7355', lw=1.5)
     kd = np.where(d)[0]
     sub = kd[::max(1, int(round(0.25 / max(np.nanmedian(np.diff(t[kd])), 1e-3))))]
-    b.plot(s_tg[kd], np.zeros(len(kd)), color='#E06C75', lw=3, alpha=.8, label='target ground track')
+    b.plot(s_tg[kd], np.zeros(len(kd)), color='#E06C75', lw=3, alpha=.8, label='target ground track' + (' (detected)' if T['vision'] else ''))
     b.plot(s_tg[sub], np.zeros(len(sub)), 'o', color='#D0021B', ms=4)
     b.plot(s_tg[i_d], 0, 'o', mfc='white', mec='#D0021B', mew=2, ms=10, label='target @ dive entry', zorder=5)
     b.plot(s_tg[i_e], 0, 'o', color='#D0021B', mec='#7B0000', ms=11, label='target @ DIVE end', zorder=5)
@@ -736,7 +771,7 @@ def figP3_altitude(R, path, title, pdf, car):
         xs = np.array([s_ac[i_p], s_ac[i_p] + agl[i_p] / math.tan(math.radians(ang))])
         b.plot(xs, [agl[i_p], 0], '-.', color='#52A37A', lw=1.5,
                label=f'ideal {ang:g}° (config) from PRE_DIVE entry')
-        b.annotate(f'{L.num("ground_m")[i_p]:.0f} m to target\n(PRE_DIVE entry)',
+        b.annotate(f'{f1(T["ground"][i_p], 0)} m to target\n(PRE_DIVE entry)',
                    (s_ac[i_p], 0), xycoords=('data', 'axes fraction'), xytext=(0, -22),
                    textcoords='offset points', ha='center', va='top', color=MODE_COLOR['PRE_DIVE'],
                    fontsize=9, fontweight='bold')
@@ -767,9 +802,10 @@ def figP3_altitude(R, path, title, pdf, car):
     b.legend(loc='lower left', ncol=2, fontsize=7.5)
     c = ax[2]
     tt = t - sp[0]
-    gd = L.num('ground_m')
-    c.plot(tt[d], gd[d], color=C_BLK, lw=1.6, label='aircraft → virtual target')
-    box = f'virtual: {gd[i_d]:.1f} m  ->  {gd[i_e]:.1f} m'
+    gd = T['ground']
+    c.plot(tt[d], gd[d], color=C_BLK, lw=1.6, label=f"aircraft → {T['name']}")
+    kg = np.where(d & np.isfinite(gd))[0]
+    box = f"{T['short']}: {gd[kg[0]]:.1f} m  ->  {gd[kg[-1]]:.1f} m" if len(kg) else f"{T['short']}: —"
     if car_d is not None:
         c.plot(tt[d], car_d[d], color=C_CAR, lw=1.6, label='aircraft → real car (GPS)')
         kk = np.where(d & np.isfinite(car_d))[0]
@@ -865,9 +901,11 @@ def figP5_replay(R, path, title, pdf, gimb):
     fxv, fyv, cxv, cyv = _virt_intrinsics()
     usp = np.where(np.isfinite(L.num('virt_u_sp')), L.num('virt_u_sp'), cxv)
     vsp = np.where(np.isfinite(L.num('virt_v_sp')), L.num('virt_v_sp'), cyv)
-    vu, vv = L.num('virt_bbox_u'), L.num('virt_bbox_v')
+    T = R.tgt
+    vu, vv = T['bu'], T['bv']
     gu, gv, gok = gimb[0], gimb[1], gimb[2]
-    rep_v = replay_pid(R, vu, vv, L.num('virt_detected') > 0)
+    rep_v = replay_pid(R, vu, vv, T['det'])
+    lab_v = T['name'].capitalize()
     rep_g = replay_pid(R, gu, gv, gok)
     n = 5 if rep_g is not None else 2
     fig, ax = plt.subplots(n, 1, figsize=(10, 2.6 * n + 1), layout='constrained')
@@ -875,7 +913,7 @@ def figP5_replay(R, path, title, pdf, gimb):
     for a, x, xs, f, lab in ((ax[0], vu, usp, fxv, '(a) Horizontal input error before PID filtering'),
                              (ax[1], vv, vsp, fyv, '(b) Vertical input error before PID filtering')):
         gx = gu if a is ax[0] else gv
-        a.plot(tt, np.degrees(np.arctan((x - xs) / f)) * dn, color=C_VIR, lw=2, label='Virtual target')
+        a.plot(tt, np.degrees(np.arctan((x - xs) / f)) * dn, color=C_VIR, lw=2, label=lab_v)
         a.plot(tt, np.where(gok, np.degrees(np.arctan((gx - xs) / f)), np.nan) * dn, '--', color=C_GIM,
                lw=1.6, marker='.', ms=3, label='Gimbal data with compensation')
         a.set_title(lab, loc='center', fontweight='bold')
@@ -888,11 +926,11 @@ def figP5_replay(R, path, title, pdf, gimb):
             if kv == 2:
                 base = yv[np.isfinite(yv)][0] if np.isfinite(yv).any() else 0.0
                 yv, yg = base + wrap180(yv - base), base + wrap180(yg - base)
-            a.plot(tt, yv, color=C_VIR, lw=2, label='Virtual target')
+            a.plot(tt, yv, color=C_VIR, lw=2, label=lab_v)
             a.plot(tt, yg, '--', color=C_GIM, lw=1.8, label='Gimbal data with compensation')
             a.set_title(lab, loc='center', fontweight='bold')
             a.set_ylabel(yl)
-        ax[4].plot(tt, np.clip(K * rep_v[1], -lim, lim), color=C_VIR, lw=2, label='Virtual target')
+        ax[4].plot(tt, np.clip(K * rep_v[1], -lim, lim), color=C_VIR, lw=2, label=lab_v)
         ax[4].plot(tt, np.clip(K * rep_g[1], -lim, lim), '--', color=C_GIM, lw=1.8,
                    label='Gimbal data with compensation')
         ax[4].set_title(f'(e) Recomputed rudder commands (K_LAT_TO_RUDDER = {K:g}, ±{lim:g}°)',
@@ -965,7 +1003,8 @@ def figP7_loop_error(R, path, title, pdf, gimb):
     pe = L.num('pitch_cmd') - L.num('theta_deg')
     ce = wrap180(L.num('heading_cmd') - _course(L))
     ge = [None, None]
-    if gimb is not None and (gimb[2] & d).any():
+    # 正式視覺模式: e_u / e_v 本身就是雲台偵測算的, 不再疊一次離線換算
+    if gimb is not None and (gimb[2] & d).any() and not R.tgt['vision']:
         fxv, fyv, cxv, cyv = _virt_intrinsics()
         usp = np.where(np.isfinite(L.num('virt_u_sp')), L.num('virt_u_sp'), cxv)
         vsp = np.where(np.isfinite(L.num('virt_v_sp')), L.num('virt_v_sp'), cyv)
@@ -1045,8 +1084,8 @@ def figP8_gimbal(R, path, title, pdf):
                          fontsize=9, color='#7D3C98', bbox=dict(boxstyle='round', fc='white', ec='#7D3C98'))
     if has_las:
         ax['laser'].plot(t[w], las[w], '.', color=C_BLK, ms=2.5, label='gimbal laser range')
-        ax['laser'].plot(t[w], L.num('slant_m')[w], '--', color=C_TRK, lw=1.5,
-                         label='slant range to virtual target')
+        ax['laser'].plot(t[w], R.tgt['slant'][w], '--', color=C_TRK, lw=1.5,
+                         label=f"slant range to {R.tgt['name']}")
     names = {'pitch': ('Gimbal pitch', 'Pitch (deg)'), 'roll': ('Gimbal roll', 'Roll (deg)'),
              'yaw': ('Gimbal yaw (earth-ref, held centered on aircraft nose)', 'Yaw (deg)'),
              'mode': ('Gimbal mode', 'Mode'), 'laser': ('Laser range', 'Range (m)')}
@@ -1066,7 +1105,9 @@ def figP8_gimbal(R, path, title, pdf):
 
 
 def figP9_traj(R, path, title, pdf, car):
-    """Fig 9  DIVE 飛機與目標軌跡: 目標行進方向 = Y 軸, 原點 = DIVE 進入時的虛擬目標."""
+    """Fig 9  DIVE 飛機與目標軌跡: 目標行進方向 = Y 軸, 原點 = DIVE 進入時的虛擬目標.
+    正式視覺模式: 目標 = 偵測位置 (點), 原點 = DIVE 進入時的偵測位置; Y 軸 = 真車行進方向
+    (沒有真車 = DIVE 進入時的視線)."""
     sp = _dive_span(R)
     if sp is None:
         return False
@@ -1074,13 +1115,30 @@ def figP9_traj(R, path, title, pdf, car):
     d = R.m('DIVE')
     kd = np.where(d)[0]
     i0, i1 = kd[0], kd[-1]
-    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), L.num('tgt_n'), L.num('tgt_e')
-    fw = np.array([tn[i1] - tn[i0], te[i1] - te[i0]])
+    vis = R.tgt['vision']
+    an, ae, tn, te = L.num('ac_n'), L.num('ac_e'), R.tgt['tn'], R.tgt['te']
+    if vis:
+        kt = kd[np.isfinite(tn[kd]) & np.isfinite(te[kd])]
+        if not len(kt):
+            return False
+        i0t, i1t = kt[0], kt[-1]                     # DIVE 中第一 / 最後一個偵測位置
+        fw = np.zeros(2)
+        y_txt = 'LOS at DIVE entry'
+        if car is not None:
+            kc = kd[np.isfinite(car[0][kd])]
+            if len(kc) >= 2:
+                fw = np.array([car[0][kc[-1]] - car[0][kc[0]], car[1][kc[-1]] - car[1][kc[0]]])
+                y_txt = 'car travel direction'
+    else:
+        i0t, i1t = i0, i1
+        fw = np.array([tn[i1] - tn[i0], te[i1] - te[i0]])
     if np.hypot(*fw) < 1.0:                          # 靜止目標: 用 DIVE 進入時的視線
-        fw = np.array([tn[i0] - an[i0], te[i0] - ae[i0]])
+        fw = np.array([tn[i0t] - an[i0], te[i0t] - ae[i0]])
+        if vis:
+            y_txt = 'LOS at DIVE entry'
     fw = fw / max(np.hypot(*fw), 1e-6)
     rt = np.array([-fw[1], fw[0]])
-    On, Oe = tn[i0], te[i0]
+    On, Oe = tn[i0t], te[i0t]
     X = lambda n, e: (n - On) * rt[0] + (e - Oe) * rt[1]     # noqa: E731
     Y = lambda n, e: (n - On) * fw[0] + (e - Oe) * fw[1]     # noqa: E731
     psi_f = math.degrees(math.atan2(fw[1], fw[0]))
@@ -1088,8 +1146,12 @@ def figP9_traj(R, path, title, pdf, car):
     ax.axvline(0, color='#AAB7B8', lw=1)
     ax.axhline(0, color='#AAB7B8', lw=.6)
     ax.plot(X(an[kd], ae[kd]), Y(an[kd], ae[kd]), '--', color='k', lw=2.2, label='Aircraft trajectory')
-    ax.plot(X(tn[kd], te[kd]), Y(tn[kd], te[kd]), '--', color=C_TRK, lw=2.2,
-            label='Vehicle trajectory (virtual target)')
+    if vis:     # 偵測位置會跳, 畫點
+        ax.plot(X(tn[kd], te[kd]), Y(tn[kd], te[kd]), '.', color=C_TRK, ms=4,
+                label='Detected target (used for control)')
+    else:
+        ax.plot(X(tn[kd], te[kd]), Y(tn[kd], te[kd]), '--', color=C_TRK, lw=2.2,
+                label='Vehicle trajectory (virtual target)')
     if car is not None:
         cn, ce = car
         k = kd[np.isfinite(cn[kd])]
@@ -1100,8 +1162,9 @@ def figP9_traj(R, path, title, pdf, car):
     ax.plot(X(an[i0], ae[i0]), Y(an[i0], ae[i0]), 'o', color='k', ms=11)
     ax.plot(X(an[i1], ae[i1]), Y(an[i1], ae[i1]), 's', color='k', ms=10)
     ax.plot(0, 0, '*', color=C_TRK, ms=16)
-    ax.plot(X(tn[i1], te[i1]), Y(tn[i1], te[i1]), 'D', color=C_TRK, ms=11)
-    for txt, n, e, dx in (('Vehicle entry', On, Oe, 10), ('Vehicle end', tn[i1], te[i1], 10),
+    ax.plot(X(tn[i1t], te[i1t]), Y(tn[i1t], te[i1t]), 'D', color=C_TRK, ms=11)
+    nm = 'Detected' if vis else 'Vehicle'
+    for txt, n, e, dx in ((f'{nm} entry', On, Oe, 10), (f'{nm} end', tn[i1t], te[i1t], 10),
                           ('Aircraft entry', an[i0], ae[i0], 10), ('Aircraft end', an[i1], ae[i1], 10)):
         ax.annotate(txt, (X(n, e), Y(n, e)), xytext=(dx, -4), textcoords='offset points', fontsize=11,
                     color='#4D5656')
@@ -1118,10 +1181,13 @@ def figP9_traj(R, path, title, pdf, car):
         ax.text(x + 22, y, f'{s_:.0f} s', color='#2E6DA4', fontsize=11, va='center')
     ax.plot([], [], color='#2E6DA4', marker='>', label='Aircraft heading every 1 s')
     ax.set_aspect('equal', adjustable='datalim')
-    ax.set(xlabel='Cross-track position (m)', ylabel='Along vehicle travel direction (m)')
+    ax.set(xlabel='Cross-track position (m)',
+           ylabel=f'Along {y_txt} (m)' if vis else 'Along vehicle travel direction (m)')
     ax.grid(alpha=.25, ls=':')
     ax.legend(loc='upper center', bbox_to_anchor=(.5, 1.13), fontsize=10)
-    fig.suptitle(f'Fig 9  DIVE aircraft and vehicle trajectories\nVehicle path aligned with x = 0\n{title}',
+    head = (f'DIVE aircraft, detected target and car\ny axis = {y_txt}' if vis else
+            'DIVE aircraft and vehicle trajectories\nVehicle path aligned with x = 0')
+    fig.suptitle(f'Fig 9  {head}\n{title}',
                  fontsize=12)
     _save(fig, path, pdf)
     return True
@@ -1301,13 +1367,16 @@ def fig12_gimbal_replay(R, path, title, pdf, st, args, bins):
     fxv, fyv, cxv, cyv = _virt_intrinsics()
     deg_u = lambda u: np.degrees(np.arctan((u - cxv) / fxv))   # noqa: E731
     deg_v = lambda v: np.degrees(np.arctan((v - cyv) / fyv))   # noqa: E731
-    vu, vv = L.num('virt_bbox_u'), L.num('virt_bbox_v')
+    T = R.tgt
+    vu, vv = T['bu'], T['bv']
+    nm, sh = T['name'], T['short']
+    st['gr_ref_zh'], st['gr_ref_vision'] = T['zh'], T['vision']
     car, why = car_in_virtual(R, bins) if bins else (None, '沒有給車子 BIN')
     st['gr_car_note'] = why
     dn = np.where(d, 1.0, np.nan)
 
-    # 重放: (1) 虛擬量測 → 確認重放 = 實際; (2) 雲台量測
-    rep_v = replay_pid(R, vu, vv, L.num('virt_detected') > 0)
+    # 重放: (1) 控制用的量測 (虛擬 / 正式視覺模式 = 偵測) → 確認重放 = 實際; (2) 雲台量測
+    rep_v = replay_pid(R, vu, vv, T['det'])
     rep_g = replay_pid(R, gu, gv, gok)
     K = C('K_LAT_TO_RUDDER')
     lim = C('RUDDER_LIMIT_DEG')
@@ -1322,7 +1391,7 @@ def fig12_gimbal_replay(R, path, title, pdf, st, args, bins):
     for k_, (fv, fg, col, lab) in enumerate(((deg_u(vu), deg_u(gu), 0, 'Lateral (+right)'),
                                              (deg_v(vv), deg_v(gv), 1, 'Vertical (+down)'))):
         a = ax[k_]
-        a.plot(t[w], (fv * dn)[w], color=C_ACT, lw=1.4, label='virtual target (used for control)')
+        a.plot(t[w], (fv * dn)[w], color=C_ACT, lw=1.4, label=f'{nm} (used for control)')
         a.plot(t[w], (np.where(gok, fg, np.nan) * dn)[w], '.', ms=3, color='#FF7F0E',
                label='gimbal → virtual camera')
         if car is not None:
@@ -1331,17 +1400,17 @@ def fig12_gimbal_replay(R, path, title, pdf, st, args, bins):
         a.axhline(0, color='k', lw=.5)
         a.set_ylabel(f'{lab}\noffset (deg)')
     pr = rep_g[0] if rep_g is not None else None
-    ax[2].plot(t[w], (pc_log * dn)[w], color=C_ACT, lw=1.4, label='pitch cmd actual (virtual)')
+    ax[2].plot(t[w], (pc_log * dn)[w], color=C_ACT, lw=1.4, label=f'pitch cmd actual ({sh})')
     if rep_v is not None:
-        ax[2].plot(t[w], rep_v[0][w], color='#7F7F7F', lw=.9, ls=':', label='replay with virtual (check)')
+        ax[2].plot(t[w], rep_v[0][w], color='#7F7F7F', lw=.9, ls=':', label=f'replay with {sh} (check)')
         ax[2].plot(t[w], pr[w], color='#FF7F0E', lw=1.4, label='replay with gimbal data')
     ax[2].plot(t[w], (L.num('theta_deg') * dn)[w], color='#999999', lw=.8, label='pitch actual')
     ax[2].set_ylabel('Pitch cmd (deg)')
     ax[3].plot(t[w], (np.clip(rud_log, -lim, lim) * dn)[w], color=C_ACT, lw=1.4,
-               label='rudder actual (virtual)')
+               label=f'rudder actual ({sh})')
     if rep_g is not None:
         ax[3].plot(t[w], np.clip(K * rep_v[1], -lim, lim)[w], color='#7F7F7F', lw=.9, ls=':',
-                   label='replay with virtual (check)')
+                   label=f'replay with {sh} (check)')
         ax[3].plot(t[w], np.clip(K * rep_g[1], -lim, lim)[w], color='#FF7F0E', lw=1.4,
                    label='replay with gimbal data')
     ax[3].set_ylabel(f'Rudder (deg)\nK_LAT={K:g}, ±{lim:g}')
@@ -1376,7 +1445,7 @@ def fig12_gimbal_replay(R, path, title, pdf, st, args, bins):
         st['gr_rud_rmse'] = rmse((np.clip(K * rep_g[1], -lim, lim) - np.clip(rud_log, -lim, lim))[d])
     box = (f'gimbal detection in DIVE {st["gr_det_pct"]:5.1f} %   image age median '
            f'{f1(st["gr_age_med"], 0)} ms\n'
-           f'gimbal − virtual: u {st["gr_du_vs_virtual"][0]:+.2f}° (RMSE {st["gr_du_vs_virtual"][1]:.2f}°)'
+           f'gimbal − {sh}: u {st["gr_du_vs_virtual"][0]:+.2f}° (RMSE {st["gr_du_vs_virtual"][1]:.2f}°)'
            f'  v {st["gr_dv_vs_virtual"][0]:+.2f}° (RMSE {st["gr_dv_vs_virtual"][1]:.2f}°)')
     if car is not None:
         box += (f'\ngimbal − car GPS: u {st["gr_du_vs_car"][0]:+.2f}° (RMSE {st["gr_du_vs_car"][1]:.2f}°)'
@@ -1385,16 +1454,16 @@ def fig12_gimbal_replay(R, path, title, pdf, st, args, bins):
     if rep_g is not None:
         stat_box(ax[2], f'gimbal replay − actual: RMSE {st["gr_pitch_rmse"]:.2f}°  '
                         f'mean {st["gr_pitch_mean"]:+.2f}°\n'
-                        f'replay check (virtual): RMSE {st["gr_check_pitch"]:.3f}°', 'lower left')
+                        f'replay check ({sh}): RMSE {st["gr_check_pitch"]:.3f}°', 'lower left')
         stat_box(ax[3], f'gimbal replay − actual: RMSE {st["gr_rud_rmse"]:.2f}°\n'
-                        f'replay check (virtual): RMSE {st["gr_check_rud"]:.3f}°', 'lower left')
+                        f'replay check ({sh}): RMSE {st["gr_check_rud"]:.3f}°', 'lower left')
     for a in list(ax):
         shade_modes(a, R.segs)
         a.grid(alpha=.25)
         a.legend(fontsize=7, loc='upper right', ncol=3)
         a.set_xlim(a0, a1)
     a4.legend(fontsize=7, loc='lower right')
-    fig.suptitle(f'Fig 15  Gimbal vs virtual target vs real car (offline replay, gimbal pitch/roll earth-ref,'
+    fig.suptitle(f'Fig 15  Gimbal vs {nm} vs real car (offline replay, gimbal pitch/roll earth-ref,'
                  f' yaw = nose) — {title}', fontsize=10, x=.02, ha='left')
     mode_legend(fig, R.segs)
     _save(fig, path, pdf)
@@ -1409,26 +1478,32 @@ def analyse_gimbal_replay(st):
             nums.append(st['gr_note'])
         return nums, chk
     nums.append(f'DIVE 段雲台偵測率 {st["gr_det_pct"]:.1f} %, 影像延遲中位數 {f1(st["gr_age_med"], 0)} ms')
+    zh, vis = st.get('gr_ref_zh', '虛擬目標'), st.get('gr_ref_vision', False)
+    qz = '偵測' if vis else '虛擬'          # 「用 X 量測重放」
     du, dv = st['gr_du_vs_virtual'], st['gr_dv_vs_virtual']
-    nums.append(f'雲台 − 虛擬目標 (角度): 橫向 平均 {du[0]:+.2f}° RMSE {du[1]:.2f}°, '
+    nums.append(f'雲台 − {zh} (角度)' + (' (= 離線換算 − 線上偵測; 差很多 = 離線重放的雲台假設跟線上不同)' if vis else '') + f': 橫向 平均 {du[0]:+.2f}° RMSE {du[1]:.2f}°, '
                 f'縱向 平均 {dv[0]:+.2f}° RMSE {dv[1]:.2f}°')
     if 'gr_du_vs_car' in st:
         cu, cv = st['gr_du_vs_car'], st['gr_dv_vs_car']
         nums.append(f'雲台 − 真車 GPS 幾何 (= 雲台本身的量測誤差): 橫向 平均 {cu[0]:+.2f}° RMSE {cu[1]:.2f}°, '
                     f'縱向 平均 {cv[0]:+.2f}° RMSE {cv[1]:.2f}°')
         pu, pv = st['gr_car_vs_virtual']
-        nums.append(f'真車 − 虛擬目標 (= 車子沒在虛擬位置造成的差): 橫向 RMSE {pu:.2f}°, 縱向 RMSE {pv:.2f}°')
+        nums.append((f'真車 − 偵測目標 (= 偵測的量測誤差)' if vis else
+                     f'真車 − 虛擬目標 (= 車子沒在虛擬位置造成的差)')
+                    + f': 橫向 RMSE {pu:.2f}°, 縱向 RMSE {pv:.2f}°')
+    elif vis:
+        nums.append(f'沒有真車比較 ({st.get("gr_car_note", "")}) → 無法確認偵測量得準不準')
     else:
         nums.append(f'沒有真車比較 ({st.get("gr_car_note", "")}) → 上面的差 = 雲台誤差 + 車子位置差, 分不開')
     if 'gr_pitch_rmse' in st:
         nums.append(f'重放命令 (雲台) − 實際命令: pitch RMSE {st["gr_pitch_rmse"]:.2f}° '
                     f'(平均 {st["gr_pitch_mean"]:+.2f}°), 方向舵 RMSE {st["gr_rud_rmse"]:.2f}°')
-        nums.append(f'重放檢查 (用虛擬量測重放 vs 實際): pitch {st["gr_check_pitch"]:.3f}°, '
+        nums.append(f'重放檢查 (用{qz}量測重放 vs 實際): pitch {st["gr_check_pitch"]:.3f}°, '
                     f'方向舵 {st["gr_check_rud"]:.3f}°')
         if st['gr_check_pitch'] > 0.5 or st['gr_check_rud'] > 1.0:
-            chk.append('⚠ 用虛擬量測重放跟實際命令對不起來 → 重放不可信 (config 跟飛的時候不同?), 下面的比較僅供參考')
+            chk.append(f'⚠ 用{qz}量測重放跟實際命令對不起來 → 重放不可信 (config 跟飛的時候不同?), 下面的比較僅供參考')
         else:
-            chk.append('✓ 重放檢查通過: 用虛擬量測重放 = 實際命令, 雲台重放的比較可信')
+            chk.append(f'✓ 重放檢查通過: 用{qz}量測重放 = 實際命令, 雲台重放的比較可信')
     else:
         chk.append('· 找不到 dive_guidance / xwing_vision_common, 沒做命令重放 (只比誤差)')
     det = st['gr_det_pct']
@@ -1460,7 +1535,9 @@ def analyse_gimbal_replay(st):
     else:
         chk.append(('· 偵測率 / 延遲 OK' if quality else '⚠ 偵測率或延遲不夠')
                    + '; 沒有真車 GPS, 無法確認雲台量得準不準 → 車子 BIN 放進 xwing_plot/car_bin/ 再跑一次')
-    if 'gr_pitch_rmse' in st:
+    if 'gr_pitch_rmse' in st and vis:
+        chk.append('· 正式視覺模式: 實際命令就是用偵測算的, 雲台重放 − 實際 只反映離線換算跟線上的差 (不是控制效果)')
+    elif 'gr_pitch_rmse' in st:
         chk.append('· 命令差 (pitch RMSE {:.1f}°, 方向舵 {:.1f}°) 是開環重放: 飛機沒有照雲台命令飛, '
                    '誤差不會被修掉, 積分會一直累積 → 只看「一開始往哪個方向修、修多少」, '
                    '不要拿 RMSE 當成控制效果'.format(st['gr_pitch_rmse'], st['gr_rud_rmse']))
@@ -1476,7 +1553,7 @@ def analyse(R, st, events, gps_lines):
     for m, a, b in R.segs:
         i0 = np.argmin(np.abs(t - a))
         tl.append(f'  {a:7.2f} ~ {b:7.2f} s  {m:<8s} ({b - a:5.2f} s)  進入時 AGL {f1(agl[i0])} m'
-                  f'  V {f1(V[i0])} m/s  離目標 {f1(L.num("ground_m")[i0], 0)} m')
+                  f'  V {f1(V[i0])} m/s  離目標 {f1(R.tgt["ground"][i0], 0)} m')
     ev_lines = [f'  [{tt - (R.t_on + 0):7.2f}] {s}' for tt, s in events]
     nums, chk = [], []
 
@@ -1493,7 +1570,8 @@ def analyse(R, st, events, gps_lines):
     g0 = R.mode != ''
     if g0.any():
         i = np.where(g0)[0][0]
-        nums.append(f'撥 GUIDED: AGL {f1(agl[i])} m, 空速 {f1(V[i])} m/s, 離虛擬起點 '
+        nums.append(f'撥 GUIDED: AGL {f1(agl[i])} m, 空速 {f1(V[i])} m/s, '
+                    + ('離 WP4 ' if R.tgt['vision'] else '離虛擬起點 ') +
                     f'{f1(np.hypot(L.num("ac_n")[i], L.num("ac_e")[i]), 0)} m')
         if np.isfinite(agl[i]) and agl[i] < 20:
             chk.append(f'· 撥 GUIDED 時 AGL {agl[i]:.0f} m = 地面測試, 不檢查飛行項目')
@@ -1742,6 +1820,7 @@ def make_report(log_path, run, outdir, args, bins):
     gps_gamma(L)
     title = os.path.splitext(os.path.basename(log_path))[0]
     R = Run(L, run, full=args.full)
+    R.tgt = control_target(R.L)          # 控制用的目標: 虛擬目標 / 正式視覺模式 = 偵測
     events = [(tt, s) for tt, s in read_events(log_path)
               if R.L.n and R.L.num('t')[0] - 0.5 <= tt <= R.L.num('t')[-1] + 0.5]
     os.makedirs(outdir, exist_ok=True)
