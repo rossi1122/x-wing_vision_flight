@@ -1,0 +1,122 @@
+    0.00s  xwing_vision: 目標來源=虛擬軌跡 巡航 240m/30m/s 俯衝 30° 拉平 140m Vmax 60m/s 推頭: 到虛擬目標水平距 ≤ 416 m
+    0.00s  DIVE 方向舵: 方向舵 PID (版本 A); 空速排程 RUDDER_VSCHED=((999.0, 1.0),)
+    0.00s  虛擬目標 (控制) 移動 起點 (23.728023, 120.379874) 方位 0.0° 速度 10.0 m/s
+    0.00s  雲台視覺 UART: /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 @ 115200; 模式鍵 ON {'STANDBY': None, 'SEARCH': '1', 'PRE_DIVE': '2', 'DIVE': '2', 'PULLOUT': None, 'DONE': '1', 'ABORT': None}
+    0.00s  [UARTVision] 傳輸診斷 → xwing_vision_19700103_073222_virtual_uart_raw.bin / _uart_health.csv
+    0.17s  雲台狀態 → STANDBY: 模式鍵 不要求
+  916.57s  ★ GUIDED 上升沿 — 種點 + ARM (第 1 趟任務開始)
+  916.57s  切 GUIDED 時離目標起點 536 m
+  916.57s  種點(移動): 虛擬目標起點 NED=(0.0,0.0) 方位 0.0° 速度 10.0 m/s
+  916.57s  TECS 目標預送 (背景) ALT=243m SPD=30m/s
+  916.57s  雲台狀態 → SEARCH: 模式鍵 '1'
+  916.59s  TECS 目標預送完成 ALT=243m SPD=30m/s ok=(True,True)
+  916.61s  雲台回報模式 '1' 已確認 (要求後 0.02s)
+  923.37s  ★★ MODE: SEARCH → PRE_DIVE (t=923.4s AGL=244.0 V=30.1 看車俯角=27.4° 偵測水平距=471m 虛擬水平距=416m pitch_cmd=-30.0 hdg_cmd=359.0)
+  923.37s  TECS 高度目標 → 140m (背景發送/PRE_DIVE)
+  923.37s  雲台狀態 → PRE_DIVE: 模式鍵 '2'
+  923.39s  TECS 高度目標 → 140m 完成/PRE_DIVE ok=(True,True)
+  923.61s  雲台回報模式 '2' 已確認 (要求後 0.22s)
+  924.61s  ★ 雲台鎖定到位 pitch=-28.5° (要求後 1.22s, 任務狀態 PRE_DIVE)
+  925.01s  ★★ MODE: PRE_DIVE → DIVE (t=925.0s AGL=236.9 V=30.8 看車俯角=32.4° 偵測水平距=375m 虛擬水平距=388m pitch_cmd=-30.0 hdg_cmd=358.6)
+  925.01s  雲台狀態 → DIVE: 模式鍵 '2'
+  929.29s  ★★ MODE: DIVE → PULLOUT (t=929.3s AGL=149.5 V=41.7 看車俯角=— 偵測水平距=— 虛擬水平距=300m pitch_cmd=+0.0 hdg_cmd=354.8)
+  929.29s  TECS 高度目標 → 140m (背景發送/PULLOUT)
+  929.29s  雲台狀態 → PULLOUT: 模式鍵 不要求
+  929.29s  ★★★ 成績: miss = 126.22 m (lon -125.90, lat +9.01) — 對虛擬目標
+  929.31s  TECS 高度目標 → 140m 完成/PULLOUT ok=(True,True)
+  929.81s  ★★ MODE: PULLOUT → DONE (t=929.8s AGL=139.2 V=37.6 看車俯角=27.6° 偵測水平距=267m 虛擬水平距=288m pitch_cmd=+0.0 hdg_cmd=354.8)
+  929.81s  雲台狀態 → DONE: 模式鍵 '1'
+  930.07s  雲台回報模式 '1' 已確認 (要求後 0.25s)
+  932.85s  ★ 離開 GUIDED (fc_mode=FBWA) — 第 1 趟 mode=DONE (1s 內沒回來就重置)
+  932.85s  雲台狀態 → STANDBY: 模式鍵 不要求
+  933.87s  任務重置 — 下次撥 GUIDED = 第 2 趟 (重新偵測目標; 虛擬目標回到起點)
+ 1145.57s  ★ GUIDED 上升沿 — 種點 + ARM (第 2 趟任務開始)
+ 1145.57s  切 GUIDED 時離目標起點 570 m
+ 1145.57s  種點(移動): 虛擬目標起點 NED=(0.0,0.0) 方位 0.0° 速度 10.0 m/s
+ 1145.57s  TECS 目標預送 (背景) ALT=241m SPD=30m/s
+ 1145.57s  雲台狀態 → SEARCH: 模式鍵 '1'
+ 1145.59s  TECS 目標預送完成 ALT=241m SPD=30m/s ok=(True,True)
+ 1145.61s  雲台回報模式 '1' 已確認 (要求後 0.02s)
+ 1154.17s  ★★ MODE: SEARCH → PRE_DIVE (t=1154.2s AGL=239.0 V=31.3 看車俯角=27.4° 偵測水平距=461m 虛擬水平距=415m pitch_cmd=-30.0 hdg_cmd=358.2)
+ 1154.17s  TECS 高度目標 → 140m (背景發送/PRE_DIVE)
+ 1154.17s  雲台狀態 → PRE_DIVE: 模式鍵 '2'
+ 1154.19s  TECS 高度目標 → 140m 完成/PRE_DIVE ok=(True,True)
+ 1154.37s  雲台回報模式 '2' 已確認 (要求後 0.18s)
+ 1154.47s  ★ 雲台鎖定到位 pitch=-28.0° (要求後 0.28s, 任務狀態 PRE_DIVE)
+ 1155.81s  ★★ MODE: PRE_DIVE → DIVE (t=1155.8s AGL=232.6 V=30.6 看車俯角=34.0° 偵測水平距=345m 虛擬水平距=385m pitch_cmd=-30.0 hdg_cmd=357.4)
+ 1155.81s  雲台狀態 → DIVE: 模式鍵 '2'
+ 1160.01s  ★★ MODE: DIVE → PULLOUT (t=1160.0s AGL=149.4 V=41.3 看車俯角=29.5° 偵測水平距=267m 虛擬水平距=300m pitch_cmd=+0.0 hdg_cmd=356.9)
+ 1160.01s  TECS 高度目標 → 140m (背景發送/PULLOUT)
+ 1160.01s  雲台狀態 → PULLOUT: 模式鍵 不要求
+ 1160.01s  ★★★ 成績: miss = 115.77 m (lon -114.79, lat +15.06) — 對虛擬目標
+ 1160.03s  TECS 高度目標 → 140m 完成/PULLOUT ok=(True,True)
+ 1160.53s  ★★ MODE: PULLOUT → DONE (t=1160.5s AGL=139.2 V=39.6 看車俯角=30.7° 偵測水平距=234m 虛擬水平距=287m pitch_cmd=+0.0 hdg_cmd=356.9)
+ 1160.53s  雲台狀態 → DONE: 模式鍵 '1'
+ 1160.77s  雲台回報模式 '1' 已確認 (要求後 0.22s)
+ 1162.03s  ★ 離開 GUIDED (fc_mode=FBWA) — 第 2 趟 mode=DONE (1s 內沒回來就重置)
+ 1162.03s  雲台狀態 → STANDBY: 模式鍵 不要求
+ 1163.05s  任務重置 — 下次撥 GUIDED = 第 3 趟 (重新偵測目標; 虛擬目標回到起點)
+ 1375.07s  ★ GUIDED 上升沿 — 種點 + ARM (第 3 趟任務開始)
+ 1375.07s  切 GUIDED 時離目標起點 582 m
+ 1375.07s  種點(移動): 虛擬目標起點 NED=(0.0,0.0) 方位 0.0° 速度 10.0 m/s
+ 1375.07s  TECS 目標預送 (背景) ALT=242m SPD=30m/s
+ 1375.07s  雲台狀態 → SEARCH: 模式鍵 '1'
+ 1375.09s  雲台回報模式 '1' 已確認 (要求後 0.01s)
+ 1375.09s  TECS 目標預送完成 ALT=242m SPD=30m/s ok=(True,True)
+ 1384.99s  ★★ MODE: SEARCH → PRE_DIVE (t=1385.0s AGL=243.8 V=27.7 看車俯角=28.2° 偵測水平距=454m 虛擬水平距=415m pitch_cmd=-30.0 hdg_cmd=358.6)
+ 1384.99s  TECS 高度目標 → 140m (背景發送/PRE_DIVE)
+ 1384.99s  雲台狀態 → PRE_DIVE: 模式鍵 '2'
+ 1385.01s  TECS 高度目標 → 140m 完成/PRE_DIVE ok=(True,True)
+ 1385.23s  雲台回報模式 '2' 已確認 (要求後 0.23s)
+ 1385.23s  ★ 雲台鎖定到位 pitch=-28.1° (要求後 0.23s, 任務狀態 PRE_DIVE)
+ 1386.59s  ★★ MODE: PRE_DIVE → DIVE (t=1386.6s AGL=236.7 V=29.1 看車俯角=34.6° 偵測水平距=345m 虛擬水平距=387m pitch_cmd=-30.0 hdg_cmd=358.3)
+ 1386.59s  雲台狀態 → DIVE: 模式鍵 '2'
+ 1391.05s  ★★ MODE: DIVE → PULLOUT (t=1391.0s AGL=149.7 V=41.6 看車俯角=30.5° 偵測水平距=256m 虛擬水平距=294m pitch_cmd=+0.0 hdg_cmd=1.4)
+ 1391.05s  TECS 高度目標 → 140m (背景發送/PULLOUT)
+ 1391.05s  雲台狀態 → PULLOUT: 模式鍵 不要求
+ 1391.06s  ★★★ 成績: miss = 108.78 m (lon -105.51, lat +26.49) — 對虛擬目標
+ 1391.07s  TECS 高度目標 → 140m 完成/PULLOUT ok=(True,True)
+ 1391.55s  ★★ MODE: PULLOUT → DONE (t=1391.5s AGL=139.8 V=45.7 看車俯角=30.9° 偵測水平距=235m 虛擬水平距=281m pitch_cmd=+0.0 hdg_cmd=1.4)
+ 1391.55s  雲台狀態 → DONE: 模式鍵 '1'
+ 1391.61s  ★ 離開 GUIDED (fc_mode=FBWA) — 第 3 趟 mode=DONE (1s 內沒回來就重置)
+ 1391.61s  雲台狀態 → STANDBY: 模式鍵 不要求
+ 1392.61s  任務重置 — 下次撥 GUIDED = 第 4 趟 (重新偵測目標; 虛擬目標回到起點)
+ 1563.67s  ★ GUIDED 上升沿 — 種點 + ARM (第 4 趟任務開始)
+ 1563.67s  切 GUIDED 時離目標起點 572 m
+ 1563.67s  種點(移動): 虛擬目標起點 NED=(0.0,0.0) 方位 0.0° 速度 10.0 m/s
+ 1563.67s  TECS 目標預送 (背景) ALT=241m SPD=30m/s
+ 1563.67s  雲台狀態 → SEARCH: 模式鍵 '1'
+ 1563.69s  雲台回報模式 '1' 已確認 (要求後 0.01s)
+ 1563.69s  TECS 目標預送完成 ALT=241m SPD=30m/s ok=(True,True)
+ 1572.59s  ★★ MODE: SEARCH → PRE_DIVE (t=1572.6s AGL=244.6 V=29.7 看車俯角=29.1° 偵測水平距=439m 虛擬水平距=416m pitch_cmd=-30.0 hdg_cmd=358.1)
+ 1572.59s  TECS 高度目標 → 140m (背景發送/PRE_DIVE)
+ 1572.59s  雲台狀態 → PRE_DIVE: 模式鍵 '2'
+ 1572.61s  TECS 高度目標 → 140m 完成/PRE_DIVE ok=(True,True)
+ 1572.87s  雲台回報模式 '2' 已確認 (要求後 0.26s)
+ 1572.87s  ★ 雲台鎖定到位 pitch=-28.6° (要求後 0.26s, 任務狀態 PRE_DIVE)
+ 1574.15s  ★★ MODE: PRE_DIVE → DIVE (t=1574.1s AGL=237.7 V=31.4 看車俯角=33.5° 偵測水平距=360m 虛擬水平距=388m pitch_cmd=-30.0 hdg_cmd=357.5)
+ 1574.15s  雲台狀態 → DIVE: 模式鍵 '2'
+ 1578.63s  ★★ MODE: DIVE → PULLOUT (t=1578.6s AGL=149.4 V=40.3 看車俯角=27.9° 偵測水平距=282m 虛擬水平距=300m pitch_cmd=+0.0 hdg_cmd=360.0)
+ 1578.63s  TECS 高度目標 → 140m (背景發送/PULLOUT)
+ 1578.63s  雲台狀態 → PULLOUT: 模式鍵 不要求
+ 1578.63s  ★★★ 成績: miss = 122.22 m (lon -115.63, lat +39.57) — 對虛擬目標
+ 1578.65s  TECS 高度目標 → 140m 完成/PULLOUT ok=(True,True)
+ 1579.07s  ★ 離開 GUIDED (fc_mode=FBWA) — 第 4 趟 mode=PULLOUT (1s 內沒回來就重置)
+ 1579.07s  ★★ MODE: PULLOUT → DONE (t=1579.1s AGL=140.9 V=40.4 看車俯角=28.3° 偵測水平距=262m 虛擬水平距=290m pitch_cmd=+0.0 hdg_cmd=360.0)
+ 1579.07s  雲台狀態 → STANDBY: 模式鍵 不要求
+ 1580.09s  任務重置 — 下次撥 GUIDED = 第 5 趟 (重新偵測目標; 虛擬目標回到起點)
+ 1886.29s  [UARTVision] ★ 串口錯誤: read failed: device reports readiness to read but returned no data (device disconnected or multiple access on port?) → 關閉後重開
+ 1886.31s  [UARTVision] ★ 開不了 /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0: [Errno 2] could not open port /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0: [Errno 2] No such file or directory: '/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0' (第 1 次, 每 1 s 重試)
+ 1887.33s  [UARTVision] 已開啟 /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 @ 115200 8N1 (失敗 1 次後恢復)
+ 1901.62s  [UARTVision] ★★ RX 斷線: 2.0s 沒收到任何 byte (埠 存在, 串口 開著, 累計 RX 4992489 / TX 17125 bytes, 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料), 最後封包 id=66187)
+ 1901.65s  ★★ 雲台視覺資料鏈中斷: 2.0s 沒收到有效封包 (串口 /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0 已開啟, 收 4992489 bytes, CRC 錯 0, 串口錯 1) ← 控制不受影響
+ 1931.62s  [UARTVision] ★ RX 仍斷線 32s; TX 期間送出 270 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 1961.63s  [UARTVision] ★ RX 仍斷線 62s; TX 期間送出 540 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 1991.63s  [UARTVision] ★ RX 仍斷線 92s; TX 期間送出 810 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2021.63s  [UARTVision] ★ RX 仍斷線 122s; TX 期間送出 1062 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2051.64s  [UARTVision] ★ RX 仍斷線 152s; TX 期間送出 1332 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2081.64s  [UARTVision] ★ RX 仍斷線 182s; TX 期間送出 1602 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2111.65s  [UARTVision] ★ RX 仍斷線 212s; TX 期間送出 1872 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2141.66s  [UARTVision] ★ RX 仍斷線 242s; TX 期間送出 2142 bytes (我們這邊有在送); 驅動層計數: 這個 USB-UART 驅動不計數 (一直是 0, 不代表線上沒資料)
+ 2157.91s  雲台視覺 UART 統計: {'frames': 56969, 'clock': 950, 'bytes': 4992489, 'header': 0, 'crc': 0, 'payload': 0, 'discarded': 86, 'reopen': 1, 'mode_tx': 7, 'serial_err': 1, 'open_fail': 1, 'tx_bytes': 19411, 'rx_gaps': 1}
+ 2157.91s  程式結束 mode=SEARCH errors=0 時長 2157.9s
